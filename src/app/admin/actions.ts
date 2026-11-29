@@ -4,8 +4,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { CATEGORIES, MAX_PHOTOS, productPhotos, slugify } from "@/lib/catalog";
 import { formatGHS, cedisToPesewas } from "@/lib/money";
-import { getPlanDetail } from "@/lib/plan-data";
-import { balance, isOpen, moneyError, receiptMessage, textCustomer, type Plan, type RecordResult } from "@/lib/plans";
+import { checkImage } from "@/lib/image-check";
+import { creditBalance, getPlanDetail } from "@/lib/plan-data";
+import { balance, isOpen, isPlanRef, isUuid, moneyError, receiptMessage, textCustomer, type Plan, type RecordResult } from "@/lib/plans";
 import { rules, siteUrl } from "@/lib/config";
 import { minimumPayment } from "@/lib/payment-options";
 import { supabaseAdmin } from "@/lib/supabase/admin";
@@ -32,15 +33,17 @@ export async function logout() {
 /** Shop staff hands the item over: completed -> collected. Only fully paid plans. */
 export async function markCollected(formData: FormData) {
   await requireAdmin();
-  const id = String(formData.get("id"));
+  const id = String(formData.get("id") ?? "");
   const ref = String(formData.get("ref") ?? "");
-  await supabaseAdmin()
+  if (!isUuid(id)) redirect("/admin");
+  const { error } = await supabaseAdmin()
     .from("plans")
     .update({ status: "collected", collected_at: new Date().toISOString() })
     .eq("id", id)
     .eq("status", "completed");
+  if (error) throw error;
   revalidatePath("/admin");
-  if (ref) redirect(`/admin/plans/${ref}?done=collected`);
+  if (isPlanRef(ref)) redirect(`/admin/plans/${ref}?done=collected`);
 }
 
 const planPath = (ref: string) => `/admin/plans/${ref}`;
@@ -55,6 +58,7 @@ function minimumFor(plan: Pick<Plan, "status" | "price" | "total_paid" | "paymen
 export async function recordCash(formData: FormData) {
   const staff = await requireAdmin();
   const ref = String(formData.get("ref") ?? "");
+  if (!isPlanRef(ref)) back("/admin", "Plan not found");
   const path = `${planPath(ref)}/cash`;
   const plan = await getPlanDetail(ref);
   if (!plan) back("/admin", "Plan not found");
@@ -89,6 +93,7 @@ export async function recordCash(formData: FormData) {
 export async function cancelPlanByStaff(formData: FormData) {
   const staff = await requireAdmin();
   const ref = String(formData.get("ref") ?? "");
+  if (!isPlanRef(ref)) back("/admin", "Plan not found");
   const plan = await getPlanDetail(ref);
   if (!plan) back("/admin", "Plan not found");
   if (formData.get("confirm") !== "on") back(planPath(ref), "Tick the box to confirm the customer wants to cancel");
@@ -117,11 +122,15 @@ export async function cancelPlanByStaff(formData: FormData) {
 export async function applyCreditByStaff(formData: FormData) {
   const staff = await requireAdmin();
   const ref = String(formData.get("ref") ?? "");
+  if (!isPlanRef(ref)) back("/admin", "Plan not found");
   const plan = await getPlanDetail(ref);
   if (!plan) back("/admin", "Plan not found");
+  if (!isOpen(plan!)) back(planPath(ref), "This plan is not taking payments");
   const amount = cedisToPesewas(String(formData.get("amount") ?? ""));
   const min = minimumFor(plan!);
+  const most = Math.min(balance(plan!), await creditBalance(plan!.customer_id));
   if (!(amount >= min)) back(planPath(ref), `The minimum is ${formatGHS(min)}`);
+  if (amount > most) back(planPath(ref), `You can use up to ${formatGHS(most)} of credit on this plan.`);
   const { data, error } = await supabaseAdmin().rpc("spend_credit", {
     p_plan_ref: ref,
     p_amount: amount,
@@ -133,16 +142,17 @@ export async function applyCreditByStaff(formData: FormData) {
   redirect(`${planPath(ref)}?done=credit`);
 }
 
-const MAX_PHOTO_BYTES = 3 * 1024 * 1024; // photos are shrunk in the browser to ~200–400 KB first
-
+/**
+ * Photos are shrunk in the browser to ~200–400 KB first. The server checks the
+ * real type from the file's bytes (JPEG, PNG or WebP only: no SVG, which can
+ * carry scripts) and picks the extension and content type itself.
+ */
 async function uploadImage(file: File): Promise<string> {
-  if (!file.type.startsWith("image/")) throw new Error("Product photos must be images");
-  if (file.size > MAX_PHOTO_BYTES) throw new Error("Each photo must be under 3 MB");
-  const ext = file.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
-  const path = `${crypto.randomUUID()}.${ext}`;
+  const img = await checkImage(file);
+  const path = `${crypto.randomUUID()}.${img.ext}`;
   const db = supabaseAdmin();
-  const { error } = await db.storage.from("products").upload(path, file, { contentType: file.type });
-  if (error) throw error;
+  const { error } = await db.storage.from("products").upload(path, img.bytes, { contentType: img.contentType });
+  if (error) throw new Error("A photo could not be uploaded");
   return db.storage.from("products").getPublicUrl(path).data.publicUrl;
 }
 
@@ -241,7 +251,8 @@ export async function createProduct(formData: FormData) {
 /** Save the Edit screen. New photos are added after the existing ones, up to 4 in total. */
 export async function updateProduct(formData: FormData) {
   await requireAdmin();
-  const id = String(formData.get("id"));
+  const id = String(formData.get("id") ?? "");
+  if (!isUuid(id)) back("/admin/products", "Product not found");
   const path = `/admin/products/${id}`;
   const fields = productFields(formData);
   if ("error" in fields) back(path, fields.error!);
@@ -267,7 +278,8 @@ export async function updateProduct(formData: FormData) {
 /** "Make main": move one of the product's own photos to the front. */
 export async function makeMainPhoto(formData: FormData) {
   await requireAdmin();
-  const id = String(formData.get("id"));
+  const id = String(formData.get("id") ?? "");
+  if (!isUuid(id)) return;
   const url = String(formData.get("photo") ?? "");
   const photos = await currentPhotos(id);
   if (!photos.includes(url)) return; // only photos that belong to this product
@@ -279,7 +291,8 @@ export async function makeMainPhoto(formData: FormData) {
 /** Remove one photo from a product (the file stays in storage; nothing else links to it). */
 export async function removePhoto(formData: FormData) {
   await requireAdmin();
-  const id = String(formData.get("id"));
+  const id = String(formData.get("id") ?? "");
+  if (!isUuid(id)) return;
   const url = String(formData.get("photo") ?? "");
   const photos = await currentPhotos(id);
   if (!photos.includes(url)) return;

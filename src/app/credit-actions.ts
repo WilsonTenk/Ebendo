@@ -17,6 +17,7 @@ import { creditBalance, getPlanDetail } from "@/lib/plan-data";
 import {
   balance,
   isOpen,
+  isPlanRef,
   moneyError,
   normalizeGhPhone,
   receiptMessage,
@@ -41,6 +42,7 @@ function safeNext(raw: FormDataEntryValue | null, fallback: string) {
 /** Text a code to the phone on a plan (used before cancelling or spending credit on it). */
 export async function sendPlanCode(formData: FormData) {
   const ref = String(formData.get("ref") ?? "");
+  if (!isPlanRef(ref)) redirect("/plan");
   const next = safeNext(formData.get("next"), `/plan/${ref}`);
   const plan = await getPlanDetail(ref);
   if (!plan) redirect("/plan");
@@ -68,6 +70,7 @@ export async function sendCreditCode(formData: FormData) {
 export async function confirmCode(formData: FormData) {
   const next = safeNext(formData.get("next"), "/credit");
   const ref = String(formData.get("ref") ?? "");
+  if (ref && !isPlanRef(ref)) redirect(next);
   const phone = ref ? ((await getPlanDetail(ref))?.customers.phone ?? null) : await pendingPhone();
   if (!phone) redirect(next);
   const ok = await verifyCode(phone!, String(formData.get("code") ?? ""));
@@ -90,6 +93,7 @@ export async function signOutCustomer() {
  */
 export async function cancelPlanByCustomer(formData: FormData) {
   const ref = String(formData.get("ref") ?? "");
+  if (!isPlanRef(ref)) redirect("/plan");
   const path = `/plan/${ref}/cancel`;
   const plan = await getPlanDetail(ref);
   if (!plan) redirect("/plan");
@@ -121,6 +125,7 @@ export async function cancelPlanByCustomer(formData: FormData) {
 /** Pay towards a plan from the customer's own store credit. Requires a verified phone. */
 export async function payWithCredit(formData: FormData) {
   const ref = String(formData.get("ref") ?? "");
+  if (!isPlanRef(ref)) redirect("/plan");
   // Step 3 of starting a plan sends errors back to itself; My plan sends them back to the plan page.
   const path = formData.get("step") === "first" ? `/plan/${ref}/pay` : `/plan/${ref}`;
   const plan = await getPlanDetail(ref);

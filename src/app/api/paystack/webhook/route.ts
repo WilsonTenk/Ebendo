@@ -12,10 +12,17 @@ export async function POST(req: Request) {
     return new Response("invalid signature", { status: 401 });
   }
 
-  const event = JSON.parse(raw);
+  let event: { event?: string; data?: { reference?: unknown } };
+  try {
+    event = JSON.parse(raw);
+  } catch {
+    return new Response("bad request", { status: 400 });
+  }
   if (event.event === "charge.success") {
+    const reference = event.data?.reference;
+    if (typeof reference !== "string" || !reference) return new Response("bad request", { status: 400 });
     // Re-verify with Paystack rather than trusting the body's amount/status.
-    const tx = await verifyTransaction(event.data.reference);
+    const tx = await verifyTransaction(reference);
     await applyTransaction(tx);
   }
   return new Response("ok");

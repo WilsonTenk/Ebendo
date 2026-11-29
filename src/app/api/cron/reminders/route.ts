@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { rules, siteUrl } from "@/lib/config";
 import { formatGHS } from "@/lib/money";
 import { balance, expectedPaidBy, type Plan } from "@/lib/plans";
@@ -25,8 +26,11 @@ const feePct = (f: number) => `${Math.round(f * 100)}%`;
  * Vercel Cron calls it with `Authorization: Bearer $CRON_SECRET`.
  */
 export async function GET(req: Request) {
+  // Timing-safe compare, so the secret can't be guessed a character at a time.
   const secret = process.env.CRON_SECRET;
-  if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`) {
+  const got = Buffer.from(req.headers.get("authorization") ?? "");
+  const want = Buffer.from(`Bearer ${secret ?? ""}`);
+  if (!secret || got.length !== want.length || !crypto.timingSafeEqual(got, want)) {
     return new Response("unauthorised", { status: 401 });
   }
 

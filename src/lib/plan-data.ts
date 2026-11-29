@@ -251,7 +251,7 @@ export async function listPlans(statuses: Plan["status"][], search?: string): Pr
   let query = db.from("plans").select(SELECT).in("status", statuses).order("created_at", { ascending: false }).limit(200);
   if (q) {
     // Search customers first, then filter plans by them (or by reference).
-    const safe = q.replace(/[%,()]/g, "");
+    const safe = q.replace(/[%_,()"\\*.:]/g, "");
     const digits = safe.replace(/\D/g, "").replace(/^0/, "");
     const { data: found } = await db
       .from("customers")

@@ -34,6 +34,11 @@ export type Plan = {
   payment_option: "full" | "layaway";
 };
 
+/** Plan references look like EB-7KQ2M9X4PA. Check form input with this before any lookup. */
+export const isPlanRef = (ref: string) => /^EB-[A-Z0-9]{10}$/.test(ref);
+/** Database ids (products, plans). */
+export const isUuid = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+
 /** Plans that can still take money. */
 export const isOpen = (p: Pick<Plan, "status">) => p.status === "pending_deposit" || p.status === "active";
 

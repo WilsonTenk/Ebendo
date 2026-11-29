@@ -10,6 +10,7 @@ import { getOption, isFrequency, isOptionId, minimumPayment, optionsForProduct }
 import { initializeTransaction } from "@/lib/paystack";
 import {
   balance,
+  isPlanRef,
   newPaymentRef,
   newPlanRef,
   normalizeGhPhone,
@@ -23,10 +24,10 @@ const fail = (path: string, msg: string): never =>
 
 const startSchema = z.object({
   productId: z.string().uuid(),
-  slug: z.string(),
-  fullName: z.string().trim().min(2, "Enter your full name"),
-  phone: z.string(),
-  email: z.union([z.literal(""), z.string().trim().email("Enter a valid email or leave it empty")]),
+  slug: z.string().regex(/^[a-z0-9-]{1,120}$/),
+  fullName: z.string().trim().min(2, "Enter your full name").max(80, "Use up to 80 characters for your name"),
+  phone: z.string().max(20),
+  email: z.union([z.literal(""), z.string().trim().max(254).email("Enter a valid email or leave it empty")]),
   option: z.string().default("layaway"),
   days: z.coerce.number().int().optional(),
   every: z.string().optional(),
@@ -39,7 +40,8 @@ const startSchema = z.object({
  */
 export async function startPlan(formData: FormData) {
   const parsed = startSchema.safeParse(Object.fromEntries(formData));
-  const back = `/start/${formData.get("slug") ?? ""}?${new URLSearchParams({
+  const rawSlug = String(formData.get("slug") ?? "");
+  const back = `/start/${/^[a-z0-9-]{1,120}$/.test(rawSlug) ? rawSlug : ""}?${new URLSearchParams({
     option: String(formData.get("option") ?? "layaway"),
     days: String(formData.get("days") ?? ""),
     every: String(formData.get("every") ?? ""),
@@ -103,6 +105,7 @@ export async function startPlan(formData: FormData) {
 /** Customer tops up an existing plan with any amount ("small small"). */
 export async function payTowardsPlan(formData: FormData) {
   const ref = String(formData.get("ref") ?? "");
+  if (!isPlanRef(ref)) redirect("/plan");
   // The first payment comes from step 3 of starting a plan; send errors back there.
   const back = formData.get("step") === "first" ? `/plan/${ref}/pay` : `/plan/${ref}`;
   const db = supabaseAdmin();

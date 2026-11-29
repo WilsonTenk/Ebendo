@@ -14,8 +14,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${bricolage.variable}`}>
-      <body className={`flex min-h-screen flex-col font-sans antialiased`}>
+    <html lang="en" className={`${inter.variable} ${bricolage.variable}`} suppressHydrationWarning>
+      <body className={`flex min-h-screen flex-col font-sans antialiased`} suppressHydrationWarning>
         {isDemo && (
           <div className="bg-amber-100 px-4 py-1 text-center text-xs text-amber-900">
             Preview mode — showing sample data

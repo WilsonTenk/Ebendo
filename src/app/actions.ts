@@ -125,14 +125,28 @@ export async function payTowardsPlan(formData: FormData) {
   }
   if (amount > owed) fail(back, `You only owe ${formatGHS(owed)}`);
 
-  const checkout = await initializeTransaction({
-    email: paystackEmail(plan!.customers.email, plan!.customers.phone),
-    amount,
-    reference: newPaymentRef(ref),
-    callbackUrl: `${siteUrl}/payment/callback`,
-    planRef: ref,
-  });
-  redirect(checkout.authorization_url);
+  // If Paystack is down or not set up, don't show the crash page: tell the
+  // customer nothing was charged and that they can pay cash at the shop.
+  let url: string | null = null;
+  try {
+    const checkout = await initializeTransaction({
+      email: paystackEmail(plan!.customers.email, plan!.customers.phone),
+      amount,
+      reference: newPaymentRef(ref),
+      callbackUrl: `${siteUrl}/payment/callback`,
+      planRef: ref,
+    });
+    url = checkout.authorization_url;
+  } catch (err) {
+    console.error("payTowardsPlan: Paystack initialize failed", err);
+  }
+  if (!url) {
+    fail(
+      back,
+      `Online payment isn't available right now and no money was taken. Please try again in a few minutes, or pay cash at our shop with your plan reference ${ref}.`,
+    );
+  }
+  redirect(url!);
 }
 
 /** Look up a plan by its reference from the "Track my plan" form. */

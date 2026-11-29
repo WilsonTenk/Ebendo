@@ -126,7 +126,7 @@ export default async function StoreCredit({
             <p className="mt-2 text-sm leading-relaxed text-stone-600">
               {p.ended_reason ? ENDED_REASON[p.ended_reason] : "Plan ended"}
               {p.ended_at && ` (${fmtDate(p.ended_at)})`}. The item went back on sale. Your {formatGHS(p.credited_amount)} is
-              safe as credit.
+              safe as credit{p.admin_fee > 0 && ` (after the ${formatGHS(p.admin_fee)} admin fee)`}.
             </p>
           </div>
         ))}

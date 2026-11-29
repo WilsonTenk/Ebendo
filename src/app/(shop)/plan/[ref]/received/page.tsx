@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { MonthBar } from "@/components/MonthBar";
+import { planSegments, planTermsLabel } from "@/lib/payment-options";
 import { isDemo } from "@/lib/catalog";
 import { maskPhone } from "@/lib/customer-auth";
 import { formatGHS } from "@/lib/money";
@@ -51,10 +52,12 @@ export default async function PaymentReceived({ params }: { params: Promise<{ re
         </p>
 
         <div className="mt-4 flex w-full flex-col gap-4 rounded-2xl border border-line bg-white p-5 text-left md:gap-[18px] md:rounded-[20px] md:p-6">
-          <MonthBar price={plan.price} paid={plan.total_paid} months={plan.duration_months} start={plan.activated_at} tone={done ? "green" : "brand"} />
+          <MonthBar price={plan.price} paid={plan.total_paid} segments={planSegments(plan)} tone={done ? "green" : "brand"} />
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-[15px]">
             <dt className="text-stone-500">Item</dt>
             <dd className="text-right">{plan.products.name}</dd>
+            <dt className="text-stone-500">Plan</dt>
+            <dd className="text-right">{planTermsLabel(plan)}</dd>
             <dt className="text-stone-500">Paid with</dt>
             <dd className="text-right">{paymentLabel(latest)}</dd>
             <dt className="text-stone-500">Paid so far</dt>

@@ -94,7 +94,7 @@ export default async function ShopListing({ searchParams }: { searchParams: Prom
               <p className="mt-1 text-sm text-stone-500 lg:text-[15px]">
                 {products.length} {products.length === 1 ? "item" : "items"}
                 {search && category && ` in ${categoryLabel(category)}`}
-                <span className="hidden lg:inline"> · every price shows the 6-month amount</span>
+                <span className="hidden lg:inline"> · pay in full, or a 20% deposit then small small</span>
               </p>
             </div>
 

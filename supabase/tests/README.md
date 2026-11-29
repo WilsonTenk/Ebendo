@@ -1,7 +1,8 @@
 # Database tests
 
 `money_paths.sql` checks every money path on a throwaway Postgres: Paystack payments and replays, cash with
-receipt numbers, overpayments, cancelling and expiry (stock released, 100% to store credit), spending credit,
+receipt numbers, overpayments, cancelling and expiry (stock released, what was paid to store credit minus any admin fee), 30/60/90-day
+layaway terms, pay-in-full orders, spending credit,
 and that the public API roles can't call the money functions. Any wrong result stops the run.
 
 ```sh
@@ -12,6 +13,10 @@ $P < supabase/migrations/0001_init.sql
 $P < supabase/migrations/0002_cash_and_store_credit.sql
 $P < supabase/migrations/0003_product_photos.sql
 $P < supabase/migrations/0004_server_role_grants.sql
+$P < supabase/migrations/0005_payment_options.sql
+$P < supabase/migrations/0006_catalog_fields.sql
+$P < supabase/migrations/0007_layaway_terms.sql
+$P < supabase/migrations/0008_login_protection.sql
 $P < supabase/tests/money_paths.sql      # ends with "ALL CHECKS PASSED"
 docker rm -f ebendo-sqltest
 ```

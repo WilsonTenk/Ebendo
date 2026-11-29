@@ -1,12 +1,20 @@
 /**
- * Business rules for "pay small small".
- * The values marked TODO are placeholders. Confirm them with the client before launch.
+ * Business rules for "pay small small", from the client's product catalog
+ * sheet (2026-11-29). The values marked TODO still need the client's word.
  */
 export const rules = {
-  /** Allowed plan lengths in months. */
-  durations: [1, 2, 3, 4, 5, 6] as const,
-  /** TODO(client): minimum first payment as a fraction of the price. */
-  minDepositFraction: 0.1,
+  /** Plan lengths in days. */
+  termDays: [30, 60, 90] as const,
+  /** How often the customer pays after the deposit, in days. */
+  frequencies: { weekly: 7, biweekly: 14 } as const,
+  /** Deposit: at least this share of the price (the sheet says 20–30%). Customers can pay more. */
+  minDepositFraction: 0.2,
+  /** Days after the end date before an unpaid plan ends. */
+  graceDays: 7,
+  /** Admin fee kept from the money paid when an unpaid plan ends after the grace period. */
+  forfeitFeeFraction: 0.1,
+  /** TODO(client): fee when a customer cancels early. Set to match the forfeit fee until confirmed. */
+  cancelFeeFraction: 0.1,
   /** TODO(client): smallest top-up a customer may pay, in pesewas (GHS 20). */
   minPayment: 20_00,
   /** Unpaid plans (no deposit) are cancelled after this many hours. */

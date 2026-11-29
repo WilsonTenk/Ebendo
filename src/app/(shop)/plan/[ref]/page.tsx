@@ -5,6 +5,7 @@ import { payTowardsPlan } from "@/app/actions";
 import { payWithCredit } from "@/app/credit-actions";
 import { ErrorNote } from "@/components/ErrorNote";
 import { MonthBar } from "@/components/MonthBar";
+import { planSegments, planTermsLabel } from "@/lib/payment-options";
 import { PayBox } from "@/components/PayBox";
 import { PlanCodeForm } from "@/components/PlanCodeForm";
 import { isDemo } from "@/lib/catalog";
@@ -19,11 +20,30 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "My plan", robots: { index: false } };
 
 /** A short, friendly name for the item: "fridge", "sofa", "phone"… */
+/** First match wins, so "Fridge/Freezer Guard" is a stabilizer and "Top Freezer Refrigerator" a fridge. */
+const ITEM_WORDS: [match: string, word: string][] = [
+  ["stabilizer", "stabilizer"],
+  ["refrigerator", "fridge"],
+  ["fridge", "fridge"],
+  ["freezer", "freezer"],
+  ["washing machine", "washing machine"],
+  ["air conditioner", "air conditioner"],
+  ["microwave", "microwave"],
+  ["air fryer", "air fryer"],
+  ["cooker", "cooker"],
+  ["blender", "blender"],
+  ["kettle", "kettle"],
+  ["toaster", "toaster"],
+  ["iron", "iron"],
+  ["fan", "fan"],
+  ["soundbar", "soundbar"],
+  ["tv", "TV"],
+];
+
 function shortItem(name: string, category: string) {
   const n = name.toLowerCase();
-  for (const w of ["fridge", "freezer", "tv", "sofa", "bed", "wardrobe", "cooker", "blender", "air conditioner", "home theatre"]) {
-    if (n.includes(w)) return w === "tv" ? "TV" : w;
-  }
+  const hit = ITEM_WORDS.find(([match]) => n.includes(match));
+  if (hit) return hit[1];
   return category === "phones" ? "phone" : "item";
 }
 
@@ -52,11 +72,15 @@ export default async function PlanPage({
   const min = Math.min(rules.minPayment, owed);
   const payments = [...plan.payments].sort((a, b) => b.paid_at.localeCompare(a.paid_at));
 
+  // After the end date there are rules.graceDays days to finish before the plan ends.
+  const graceEnds = plan.due_date ? new Date(new Date(plan.due_date).getTime() + rules.graceDays * 86_400_000) : null;
+  const inGrace = paying && plan.due_date !== null && new Date(plan.due_date) < new Date() && graceEnds !== null && graceEnds >= new Date();
+
   const summary = (
     <div className="flex flex-col gap-3.5">
       <p className="flex flex-wrap justify-between gap-2 text-[15px] text-stone-600 md:text-base">
         <span>
-          Hi {firstName}, here&apos;s your {item} plan
+          Hi {firstName}, here&apos;s your {item} {plan.payment_option === "full" ? "order" : "plan"}
         </span>
         <span className="font-mono text-[13px] font-semibold tracking-wider text-stone-500 md:text-sm">{plan.ref}</span>
       </p>
@@ -68,8 +92,7 @@ export default async function PlanPage({
         <MonthBar
           price={plan.price}
           paid={plan.total_paid}
-          months={plan.duration_months}
-          start={plan.activated_at}
+          segments={planSegments(plan)}
           tone={done ? "green" : ended ? "stone" : "brand"}
         />
       </div>
@@ -77,13 +100,20 @@ export default async function PlanPage({
         {done ? (
           <span className="font-semibold text-green-700">Fully paid</span>
         ) : ended ? (
-          <span className="font-semibold text-credit">{formatGHS(plan.credited_amount)} moved to store credit</span>
+          <span className="font-semibold text-credit">
+            {formatGHS(plan.credited_amount)} moved to store credit
+            {plan.admin_fee > 0 && <span className="font-normal text-stone-500"> ({formatGHS(plan.admin_fee)} admin fee kept)</span>}
+          </span>
         ) : (
           <span>
             <b>{formatGHS(owed)}</b> left
           </span>
         )}
-        {plan.due_date && paying && <span className="text-stone-600">Finish by {fmtDate(plan.due_date)}</span>}
+        {plan.due_date && paying && (
+          <span className="text-stone-600">
+            Finish by {fmtDate(plan.due_date)} · {planTermsLabel(plan)}
+          </span>
+        )}
         {plan.completed_at && done && <span className="text-stone-600">Paid off {fmtDate(plan.completed_at)}</span>}
       </div>
     </div>
@@ -101,7 +131,7 @@ export default async function PlanPage({
               <span>
                 <span className="block text-[15px] font-medium">{fmtDate(p.paid_at)}</span>
                 <span className="text-[13px] text-stone-500">
-                  {i === payments.length - 1 ? "First payment · " : ""}
+                  {i === payments.length - 1 && plan.payment_option !== "full" ? "First payment · " : ""}
                   {paymentLabel(p)}
                   {p.receipt_no && ` · receipt ${p.receipt_no}`}
                 </span>
@@ -128,6 +158,14 @@ export default async function PlanPage({
       {paid && (
         <p role="status" className="mb-6 rounded-xl bg-green-50 px-4 py-3 text-sm text-green-800 ring-1 ring-green-200">
           <b>Payment received. Thank you!</b> An SMS receipt is on its way.
+        </p>
+      )}
+
+      {inGrace && graceEnds && (
+        <p role="alert" className="mb-6 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200">
+          <b>Your end date has passed.</b> Pay the {formatGHS(owed)} left by <b>{fmtDate(graceEnds.toISOString())}</b> to keep
+          your {item}. After that it goes back on sale and what you&apos;ve paid becomes store credit, minus a{" "}
+          {Math.round(rules.forfeitFeeFraction * 100)}% admin fee.
         </p>
       )}
 
@@ -208,7 +246,10 @@ export default async function PlanPage({
               <p className="mt-1 text-[15px] leading-normal text-stone-700">
                 {plan.ended_reason ? ENDED_REASON[plan.ended_reason] : "The plan ended"}
                 {plan.ended_at && ` on ${fmtDate(plan.ended_at, "long")}`}. The {item} went back on sale.
-                {plan.credited_amount > 0 && ` Your ${formatGHS(plan.credited_amount)} is safe as store credit — use it on any item.`}
+                {plan.credited_amount > 0 &&
+                  ` Your ${formatGHS(plan.credited_amount)} is safe as store credit${
+                    plan.admin_fee > 0 ? ` (after the ${formatGHS(plan.admin_fee)} admin fee)` : ""
+                  } — use it on any item.`}
               </p>
               {plan.credited_amount > 0 && (
                 <Link href="/credit" className="mt-4 inline-flex h-11 items-center rounded-xl bg-credit px-5 text-sm font-semibold text-white">

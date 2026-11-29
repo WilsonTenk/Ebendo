@@ -4,7 +4,9 @@ import { notFound } from "next/navigation";
 import { ErrorNote } from "@/components/ErrorNote";
 import { Icon } from "@/components/Icon";
 import { MonthBar } from "@/components/MonthBar";
+import { creditAfterFee, planSegments, planTermsLabel } from "@/lib/payment-options";
 import { isDemo } from "@/lib/catalog";
+import { rules } from "@/lib/config";
 import { formatGHS } from "@/lib/money";
 import { creditBalance, getPlanDetail, paymentLabel } from "@/lib/plan-data";
 import { ENDED_REASON, STATUS_LABEL, fmtDate, fmtDateTime, localPhone } from "@/lib/plan-status";
@@ -79,8 +81,8 @@ export default async function AdminPlan({
               <MonthBar
                 price={plan.price}
                 paid={plan.total_paid}
-                months={plan.duration_months}
-                start={plan.activated_at}
+                segments={planSegments(plan)}
+               
                 tone={plan.status === "completed" || plan.status === "collected" ? "green" : open ? "brand" : "stone"}
               />
             </div>
@@ -88,6 +90,7 @@ export default async function AdminPlan({
               {ended ? (
                 <span>
                   <b className="text-violet-700">{formatGHS(plan.credited_amount)}</b> moved to store credit
+                  {plan.admin_fee > 0 && <span className="text-stone-500"> · {formatGHS(plan.admin_fee)} admin fee kept</span>}
                 </span>
               ) : (
                 <span>
@@ -98,7 +101,7 @@ export default async function AdminPlan({
                 {ended && plan.ended_at
                   ? `${plan.ended_reason ? ENDED_REASON[plan.ended_reason] : "Ended"} · ${fmtDate(plan.ended_at)}`
                   : plan.due_date
-                    ? `Ends ${fmtDate(plan.due_date)} · ${plan.duration_months}-month plan`
+                    ? `Ends ${fmtDate(plan.due_date)} (+${rules.graceDays} days' grace) · ${planTermsLabel(plan)}`
                     : "Waiting for the first payment"}
               </span>
             </div>
@@ -187,13 +190,14 @@ export default async function AdminPlan({
             {open && (
               <details className="rounded-xl ring-1 ring-red-200">
                 <summary className="cursor-pointer list-none px-3 py-3 text-center text-sm font-semibold text-red-700">
-                  Cancel plan → move {formatGHS(plan.total_paid)} to store credit
+                  Cancel plan → move {formatGHS(creditAfterFee(plan.total_paid, rules.cancelFeeFraction))} to store credit
                 </summary>
                 <form action={cancelPlanByStaff} className="space-y-3 border-t border-red-100 p-3 text-sm">
                   <input type="hidden" name="ref" value={plan.ref} />
                   <p className="text-stone-600">
-                    The {plan.products.name.toLowerCase()} goes back on sale and every cedi paid becomes{" "}
-                    {plan.customers.full_name.split(" ")[0]}&apos;s store credit. No cash refunds.
+                    The {plan.products.name.toLowerCase()} goes back on sale and what was paid becomes{" "}
+                    {plan.customers.full_name.split(" ")[0]}&apos;s store credit, minus a {Math.round(rules.cancelFeeFraction * 100)}% admin
+                    fee ({formatGHS(plan.total_paid - creditAfterFee(plan.total_paid, rules.cancelFeeFraction))}). No cash refunds.
                   </p>
                   <label className="flex items-start gap-2">
                     <input type="checkbox" name="confirm" className="mt-0.5 h-5 w-5 accent-red-700" />

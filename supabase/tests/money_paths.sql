@@ -1,4 +1,4 @@
--- Exercise every money path in 0002. Any failed check raises and stops the run.
+-- Exercise every money path (0002, 0005, 0007). Any failed check raises and stops the run.
 \set ON_ERROR_STOP 1
 
 create or replace function pg_temp.check(ok boolean, what text) returns void language plpgsql as $$
@@ -165,5 +165,48 @@ exception when insufficient_privilege then
   perform pg_temp.check(true, 'logged-in users cannot call end_plan');
 end $$;
 reset role;
+
+-- 13. Layaway terms (0007): a 60-day plan, the admin fee on ending, and pay-in-full orders (0005).
+insert into plans (id, ref, customer_id, product_id, price, duration_months, duration_days, installment_frequency, payment_option) values
+  ('00000000-0000-0000-0000-0000000000b6', 'EB-PLAN60DAYS', '00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-00000000f003', 240000, null, 60, 'weekly', 'layaway'),
+  ('00000000-0000-0000-0000-0000000000b7', 'EB-PLANFULL01', '00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-00000000f002', 45000, null, null, null, 'full');
+do $$
+declare r jsonb; b uuid := '00000000-0000-0000-0000-0000000000a2';
+begin
+  r := record_payment('PS-60', 'EB-PLAN60DAYS', 48000, 'mobile_money', '{}'::jsonb);
+  perform pg_temp.check((r->'plan'->>'due_date')::date = current_date + 60, '60-day plan ends 60 days after the deposit');
+
+  begin
+    perform end_plan('00000000-0000-0000-0000-0000000000b6', 'expired', null, 0.6);
+    raise exception 'FAIL  fee above 50%% accepted';
+  exception when others then
+    perform pg_temp.check(sqlerrm not like 'FAIL%', 'refuses an admin fee above 50%');
+  end;
+
+  r := end_plan('00000000-0000-0000-0000-0000000000b6', 'expired', null, 0.1);
+  perform pg_temp.check((r->'plan'->>'admin_fee')::int = 4800, '10% admin fee kept (4800 of 48000)');
+  perform pg_temp.check((r->'plan'->>'credited_amount')::int = 43200, 'credited_amount = paid - fee (43200)');
+  perform pg_temp.check(pg_temp.credit(b) = 103200, 'credit now 60000 + 43200');
+
+  r := record_payment('PS-FULL', 'EB-PLANFULL01', 45000, 'card', '{}'::jsonb);
+  perform pg_temp.check(r->'plan'->>'status' = 'completed', 'pay-in-full order completes on its one payment');
+  perform pg_temp.check(pg_temp.stock('00000000-0000-0000-0000-00000000f002') = 3, 'pay-in-full reserves the blender (4 -> 3)');
+end $$;
+do $$
+begin
+  insert into plans (ref, customer_id, product_id, price, payment_option)
+    values ('EB-PLANBADOPT', '00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-00000000f002', 45000, 'bnpl');
+  raise exception 'FAIL  unknown payment option accepted';
+exception when foreign_key_violation then
+  perform pg_temp.check(true, 'unknown payment option refused');
+end $$;
+do $$
+begin
+  insert into plans (ref, customer_id, product_id, price, duration_days)
+    values ('EB-PLAN45DAYS', '00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-00000000f002', 45000, 45);
+  raise exception 'FAIL  45-day plan accepted';
+exception when check_violation then
+  perform pg_temp.check(true, 'only 30, 60 or 90 day plans allowed');
+end $$;
 
 select 'ALL CHECKS PASSED' as result;

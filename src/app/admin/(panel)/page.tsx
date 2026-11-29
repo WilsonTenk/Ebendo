@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Icon } from "@/components/Icon";
 import { MonthBar } from "@/components/MonthBar";
+import { planSegments } from "@/lib/payment-options";
 import { isDemo } from "@/lib/catalog";
 import { formatGHS } from "@/lib/money";
 import { isBehind, listPlans, planCounts, planTotals, type PlanDetail } from "@/lib/plan-data";
@@ -160,7 +161,7 @@ export default async function AdminToday({ searchParams }: { searchParams: Promi
                       </span>
                       {p.status !== "completed" && (
                         <>
-                          <MonthBar price={p.price} paid={p.total_paid} months={p.duration_months} size="sm" tone={p.status === "active" ? "brand" : "stone"} />
+                          <MonthBar price={p.price} paid={p.total_paid} segments={planSegments(p)} size="sm" tone={p.status === "active" ? "brand" : "stone"} />
                           <span className="text-[13px] text-stone-600">
                             {formatGHS(p.total_paid)} of {formatGHS(p.price)}
                             {s.sub && ` · ${s.sub}`}
@@ -202,7 +203,7 @@ export default async function AdminToday({ searchParams }: { searchParams: Promi
                           <MonthBar
                             price={p.price}
                             paid={p.total_paid}
-                            months={p.duration_months}
+                            segments={planSegments(p)}
                             size="sm"
                             tone={p.status === "completed" || p.status === "collected" ? "green" : p.status === "active" ? "brand" : "stone"}
                           />

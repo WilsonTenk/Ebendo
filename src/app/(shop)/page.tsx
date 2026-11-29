@@ -5,14 +5,15 @@ import { Hero, type HeroExample } from "@/components/Hero";
 import { Icon } from "@/components/Icon";
 import { ProductCard } from "@/components/ProductCard";
 import { SHOP_CATEGORIES, listProducts, type Product } from "@/lib/catalog";
-import { perMonth } from "@/lib/money";
+import { rules } from "@/lib/config";
+import { FREQUENCY_LABEL, PAYMENT_OPTIONS, installmentAmount, installmentCount } from "@/lib/payment-options";
 
 export const dynamic = "force-dynamic";
 
 const STEPS = [
-  ["Pick your item", "Choose anything in the shop and how many months: 1 to 6."],
-  ["Make a first payment", "Pay by MoMo or card, or cash at the shop. Your price is locked from today."],
-  ["Pay small small", "Top up any amount, any time. We text your balance after every payment."],
+  ["Pick your item", "Choose anything in the shop: 30, 60 or 90 days, paid weekly or every two weeks."],
+  ["Pay a 20% deposit", "By MoMo or card, or cash at the shop. Your price is locked from today."],
+  ["Pay small small", "Pay each week or two — or more, any time. We text your balance after every payment."],
   ["Collect it", "Fully paid? Bring your reference to our shop and take it home."],
 ] as const;
 
@@ -24,11 +25,27 @@ function heroExample(all: Product[]): HeroExample | null {
     inStock.filter((p) => p.category === "appliances").sort((a, b) => b.price - a.price)[0] ??
     inStock[0];
   if (!pick) return null;
-  const now = new Date();
-  const months = Array.from({ length: 6 }, (_, i) =>
-    new Date(now.getFullYear(), now.getMonth() + i, 1).toLocaleString("en-GB", { month: "short" }),
-  );
-  return { name: pick.name, price: pick.price, monthly: perMonth(pick.price, 6), href: `/products/${pick.slug}`, months };
+  // Example terms: 60 days, paid every 2 weeks — a deposit today, then 4 payments.
+  const days = 60;
+  const every = "biweekly" as const;
+  const deposit = PAYMENT_OPTIONS.layaway.minFirstPayment(pick.price);
+  const n = installmentCount(days, every);
+  const now = Date.now();
+  const labels = [
+    "Today",
+    ...Array.from({ length: n }, (_, i) =>
+      new Date(now + (i + 1) * rules.frequencies[every] * 86_400_000).toLocaleDateString("en-GB", { day: "numeric", month: "short" }),
+    ),
+  ];
+  return {
+    name: pick.name,
+    price: pick.price,
+    deposit,
+    installment: installmentAmount(pick.price, deposit, days, every),
+    every: FREQUENCY_LABEL[every].every,
+    href: `/products/${pick.slug}`,
+    labels,
+  };
 }
 
 export default async function Home({

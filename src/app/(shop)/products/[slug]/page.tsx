@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { MonthPicker } from "@/components/MonthPicker";
+import { CheckoutOptions } from "@/components/CheckoutOptions";
 import { ProductCard } from "@/components/ProductCard";
 import { ProductGallery } from "@/components/ProductGallery";
 import { categoryLabel, getProduct, productPhotos, relatedProducts } from "@/lib/catalog";
-import { rules } from "@/lib/config";
 import { formatGHS } from "@/lib/money";
-import { minDeposit } from "@/lib/plans";
+import { optionsForProduct } from "@/lib/payment-options";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +22,11 @@ const GOOD_TO_KNOW = [
   "Top up any amount, any time, by MoMo, card or cash at the shop.",
   "We text you a receipt and your balance every time.",
 ];
+/** Items that can only be paid in full (reservation_eligible = false). */
+const GOOD_TO_KNOW_FULL = [
+  "Pay by MoMo, card or cash at the shop.",
+  "We text you a receipt with your order reference.",
+];
 
 /** Product (UI board #6): photo, price, plan box with ONE main action, details below. */
 export default async function ProductPage({ params }: Props) {
@@ -32,6 +36,8 @@ export default async function ProductPage({ params }: Props) {
 
   const related = await relatedProducts(product);
   const inStock = product.stock_qty > 0;
+  const optionIds = optionsForProduct(product).map((o) => o.id);
+  const goodToKnow = optionIds.includes("layaway") ? GOOD_TO_KNOW : GOOD_TO_KNOW_FULL;
 
   return (
     <main className="mx-auto max-w-7xl px-5 md:px-8 xl:px-16">
@@ -69,7 +75,7 @@ export default async function ProductPage({ params }: Props) {
           </div>
 
           {inStock ? (
-            <MonthPicker slug={product.slug} price={product.price} minFirst={minDeposit(product.price)} durations={rules.durations} />
+            <CheckoutOptions slug={product.slug} price={product.price} optionIds={optionIds} />
           ) : (
             <div className="rounded-2xl border border-line bg-white p-5">
               <p className="font-semibold">This item is sold out</p>
@@ -84,7 +90,7 @@ export default async function ProductPage({ params }: Props) {
           )}
 
           <ul className="hidden flex-col gap-2.5 text-[15px] text-stone-600 md:flex">
-            {GOOD_TO_KNOW.map((t) => (
+            {goodToKnow.map((t) => (
               <li key={t} className="flex gap-2">
                 <span className="font-bold text-brand">✓</span>
                 {t}
@@ -107,7 +113,7 @@ export default async function ProductPage({ params }: Props) {
       <section className="pb-7 md:hidden">
         <h2 className="text-xl font-extrabold">Good to know</h2>
         <ul className="mt-2.5 flex list-disc flex-col gap-2 pl-[18px] text-[15px] leading-snug text-stone-600">
-          {GOOD_TO_KNOW.map((t) => (
+          {goodToKnow.map((t) => (
             <li key={t}>{t}</li>
           ))}
         </ul>

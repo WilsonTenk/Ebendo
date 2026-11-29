@@ -59,6 +59,8 @@ export default function ShopLayout({ children }: { children: React.ReactNode }) 
               { label: "My store credit", href: "/credit" },
               { label: "How it works", href: "/#how" },
               { label: "Visit the shop", href: "/contact" },
+              { label: "About Ebendo", href: "/about" },
+              { label: "Refund policy", href: "/refund-policy" },
             ]}
           />
           <FooterColumn

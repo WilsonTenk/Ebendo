@@ -2,7 +2,8 @@ import Link from "next/link";
 import { ErrorNote } from "@/components/ErrorNote";
 import { PhotoInput } from "@/components/PhotoInput";
 import { CATEGORIES, MAX_PHOTOS, isDemo, productPhotos, type Product } from "@/lib/catalog";
-import { formatGHS, perMonth } from "@/lib/money";
+import { formatGHS } from "@/lib/money";
+import { lowestInstallment } from "@/lib/payment-options";
 import { createProduct, makeMainPhoto, removePhoto, updateProduct } from "../../actions";
 
 const field = "h-[52px] w-full min-w-0 rounded-xl border border-stone-300 bg-white px-3.5 text-base font-normal focus:border-ink focus:outline-none";
@@ -51,6 +52,24 @@ export function ProductForm({ product, error, saved }: { product: Product | null
             Name
             <input name="name" required maxLength={120} defaultValue={product?.name} placeholder='e.g. Samsung 43" Smart TV' className={field} />
           </label>
+          <div className="grid grid-cols-2 gap-3.5">
+            <label className="flex flex-col gap-1.5 text-sm font-semibold">
+              Brand
+              <input name="brand" maxLength={60} defaultValue={product?.brand ?? ""} placeholder="e.g. Binatone" className={field} />
+            </label>
+            <label className="flex flex-col gap-1.5 text-sm font-semibold">
+              Shop code (SKU)
+              <input
+                name="sku"
+                maxLength={11}
+                defaultValue={product?.sku ?? ""}
+                placeholder="EBA-SKA-001"
+                pattern="[A-Za-z]{3}-[A-Za-z]{3}-[0-9]{3}"
+                title="Three letters, three letters, three numbers, e.g. EBA-SKA-001"
+                className={`${field} uppercase`}
+              />
+            </label>
+          </div>
           <div className="grid grid-cols-2 gap-3.5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)]">
             <label className="flex flex-col gap-1.5 text-sm font-semibold">
               Price (GH₵)
@@ -62,7 +81,7 @@ export function ProductForm({ product, error, saved }: { product: Product | null
             </label>
             <label className="col-span-2 flex flex-col gap-1.5 text-sm font-semibold md:col-span-1">
               Category
-              <select name="category" defaultValue={product?.category ?? "appliances"} className={field}>
+              <select name="category" defaultValue={product?.category ?? "kitchen"} className={field}>
                 {CATEGORIES.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.label}
@@ -72,15 +91,37 @@ export function ProductForm({ product, error, saved }: { product: Product | null
             </label>
           </div>
           <label className="flex flex-col gap-1.5 text-sm font-semibold">
-            Details
+            Key specs <span className="font-normal text-stone-500">· one per line</span>
+            <textarea
+              name="specs"
+              rows={5}
+              maxLength={2000}
+              defaultValue={(product?.specs ?? []).join("\n")}
+              placeholder={"1.7L capacity\n2200W rapid boil\nAuto shut-off"}
+              className="w-full resize-y rounded-xl border border-stone-300 bg-white px-3.5 py-3 text-base font-normal leading-normal focus:border-ink focus:outline-none"
+            />
+          </label>
+          <label className="flex flex-col gap-1.5 text-sm font-semibold">
+            Warranty
+            <input name="warranty" maxLength={80} defaultValue={product?.warranty ?? ""} placeholder="e.g. 12 Months Warranty" className={field} />
+          </label>
+          <label className="flex flex-col gap-1.5 text-sm font-semibold">
+            More details <span className="font-normal text-stone-500">· optional</span>
             <textarea
               name="description"
               rows={5}
               maxLength={2000}
               defaultValue={product?.description ?? ""}
-              placeholder="Size, features, warranty…"
+              placeholder="Anything else customers should know"
               className="w-full resize-y rounded-xl border border-stone-300 bg-white px-3.5 py-3 text-base font-normal leading-normal focus:border-ink focus:outline-none"
             />
+          </label>
+          <label className="flex min-h-14 items-center justify-between gap-4 rounded-xl border border-line bg-paper px-4 text-[15px] font-medium">
+            <span>
+              Can be paid small small
+              <span className="block text-[13px] font-normal text-stone-500">Turn off for pay-in-full only</span>
+            </span>
+            <input type="checkbox" name="reservation_eligible" defaultChecked={product?.reservation_eligible !== false} className="h-[22px] w-[22px] accent-ink" />
           </label>
           <label className="flex min-h-14 items-center justify-between gap-4 rounded-xl border border-line bg-paper px-4 text-[15px] font-medium">
             <span>
@@ -145,7 +186,9 @@ export function ProductForm({ product, error, saved }: { product: Product | null
               <p className="text-[15px] font-semibold">{product.name}</p>
               <p className="text-[15px]">
                 <b>{formatGHS(product.price)}</b>{" "}
-                <span className="font-semibold text-brand">· or {formatGHS(perMonth(product.price, 6))}/mo</span>
+                <span className="font-semibold text-brand">
+                  {product.reservation_eligible === false ? "· pay in full" : `· or from ${formatGHS(lowestInstallment(product.price))}/week`}
+                </span>
               </p>
               <Link href={`/products/${product.slug}`} target="_blank" className="text-sm font-semibold hover:text-brand">
                 Open in the shop ↗

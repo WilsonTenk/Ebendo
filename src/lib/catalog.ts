@@ -12,18 +12,35 @@ export type Product = {
   images?: string[]; // up to 4 photos of the same item, first = main
   stock_qty: number;
   active: boolean;
+  /** Shop code from the client's catalog, e.g. EBA-SKA-001. */
+  sku?: string | null;
+  brand?: string | null;
+  /** Key specifications, one short phrase each. */
+  specs?: string[];
+  warranty?: string | null;
+  /** False = pay in full only (no layaway plan). Missing counts as true. */
+  reservation_eligible?: boolean;
 };
 
+/**
+ * The client's seven catalog categories (sheet of 29 Nov 2026). Phones and
+ * furniture stay for later but are hidden from the shop until they have stock.
+ */
 export const CATEGORIES = [
-  { id: "appliances", label: "Home appliances", short: "Appliances" },
-  { id: "electronics", label: "TVs & electronics", short: "TVs & electronics" },
-  { id: "phones", label: "Phones", short: "Phones" },
-  { id: "furniture", label: "Furniture", short: "Furniture" },
-  { id: "general", label: "Other", short: "Other" },
+  { id: "kitchen", label: "Small kitchen appliances", short: "Kitchen", shop: true },
+  { id: "cooking", label: "Cookers & microwaves", short: "Cookers", shop: true },
+  { id: "cooling", label: "Fans & air conditioners", short: "Fans & AC", shop: true },
+  { id: "fridges-laundry", label: "Fridges, freezers & washers", short: "Fridges", shop: true },
+  { id: "tv-audio", label: "TVs & audio", short: "TV & audio", shop: true },
+  { id: "home-care", label: "Irons & home care", short: "Home care", shop: true },
+  { id: "gas", label: "Gas cylinders & accessories", short: "Gas", shop: true },
+  { id: "phones", label: "Phones", short: "Phones", shop: false },
+  { id: "furniture", label: "Furniture", short: "Furniture", shop: false },
+  { id: "general", label: "Other", short: "Other", shop: false },
 ] as const;
 
-/** The four categories shown in the header, footer and home page. */
-export const SHOP_CATEGORIES = CATEGORIES.filter((c) => c.id !== "general");
+/** The categories shown in the header, footer and home page. */
+export const SHOP_CATEGORIES = CATEGORIES.filter((c) => c.shop);
 
 /** Most photos a product can have (front, side, inside, back). */
 export const MAX_PHOTOS = 4;
@@ -53,7 +70,7 @@ export async function listProducts(
   if (isDemo) {
     const s = search?.toLowerCase();
     const found = DEMO_PRODUCTS.map((p, i) => ({ p, i })).filter(
-      ({ p }) => (!opts.category || p.category === opts.category) && (!s || p.name.toLowerCase().includes(s)),
+      ({ p }) => (!opts.category || p.category === opts.category) && (!s || `${p.name} ${p.brand ?? ""} ${p.sku ?? ""}`.toLowerCase().includes(s)),
     );
     if (opts.sort === "price_asc") found.sort((a, b) => a.p.price - b.p.price);
     else if (opts.sort === "price_desc") found.sort((a, b) => b.p.price - a.p.price);
@@ -63,7 +80,11 @@ export async function listProducts(
   }
   let q = supabaseAdmin().from("products").select("*").eq("active", true);
   if (opts.category) q = q.eq("category", opts.category);
-  if (search) q = q.ilike("name", `%${search.replace(/[%_,]/g, " ")}%`);
+  if (search) {
+    // Strip characters that break or widen the PostgREST or() filter, and cap the length.
+    const term = `%${search.replace(/[%_,()"\\*:]/g, " ").slice(0, 80)}%`;
+    q = q.or(`name.ilike.${term},brand.ilike.${term},sku.ilike.${term}`);
+  }
   if (opts.sort === "price_asc") q = q.order("price", { ascending: true });
   else if (opts.sort === "price_desc") q = q.order("price", { ascending: false });
   else if (opts.sort === "newest") q = q.order("created_at", { ascending: false });

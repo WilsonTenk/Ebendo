@@ -179,7 +179,16 @@ function productFields(formData: FormData) {
   const stock = Number(formData.get("stock"));
   const category = String(formData.get("category") ?? "general");
   const description = String(formData.get("description") ?? "").trim().slice(0, 2000) || null;
+  const brand = String(formData.get("brand") ?? "").trim().slice(0, 60) || null;
+  const sku = String(formData.get("sku") ?? "").trim().toUpperCase() || null;
+  const warranty = String(formData.get("warranty") ?? "").trim().slice(0, 80) || null;
+  const specs = String(formData.get("specs") ?? "")
+    .split(/\r?\n/)
+    .map((s) => s.trim().slice(0, 200))
+    .filter(Boolean)
+    .slice(0, 20);
   if (!name) return { error: "Give the product a name" } as const;
+  if (sku && !/^[A-Z]{3}-[A-Z]{3}-[0-9]{3}$/.test(sku)) return { error: "The shop code should look like EBA-SKA-001" } as const;
   if (!(price > 0)) return { error: "The price must be more than 0" } as const;
   if (!Number.isInteger(stock) || stock < 0) return { error: "Stock must be a whole number (0 or more)" } as const;
   return {
@@ -189,6 +198,11 @@ function productFields(formData: FormData) {
       stock_qty: stock,
       category: CATEGORY_IDS.includes(category) ? category : "general",
       description,
+      brand,
+      sku,
+      warranty,
+      specs,
+      reservation_eligible: formData.get("reservation_eligible") === "on",
       active: formData.get("active") === "on",
     },
   } as const;
@@ -218,6 +232,7 @@ export async function createProduct(formData: FormData) {
     .insert({ ...v, slug, images, image_url: images[0] ?? null })
     .select("id")
     .single();
+  if (error?.code === "23505" && v.sku) back("/admin/products/new", `Another product already uses the shop code ${v.sku}`);
   if (error) throw error;
   revalidatePath("/admin/products");
   redirect(`/admin/products/${data.id}?saved=1`);
@@ -235,6 +250,7 @@ export async function updateProduct(formData: FormData) {
     .from("products")
     .update({ ...fields.values!, updated_at: new Date().toISOString() })
     .eq("id", id);
+  if (error?.code === "23505" && fields.values!.sku) back(path, `Another product already uses the shop code ${fields.values!.sku}`);
   if (error) throw error;
 
   const existing = await currentPhotos(id);

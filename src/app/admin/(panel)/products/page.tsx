@@ -113,6 +113,7 @@ export default async function AdminProducts({ searchParams }: { searchParams: Pr
                       <Link href={`/admin/products/${p.id}`} className="hover:text-brand">
                         {p.name}
                       </Link>
+                      {p.sku && <span className="block text-xs font-normal text-stone-500">{p.sku}</span>}
                     </td>
                     <td className="px-3 py-3 text-stone-500">{categoryLabel(p.category)}</td>
                     <td className="px-3 py-3">{formatGHS(p.price)}</td>

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Product } from "@/lib/catalog";
-import { formatGHS, perMonth } from "@/lib/money";
+import { formatGHS } from "@/lib/money";
+import { lowestInstallment } from "@/lib/payment-options";
 import { CategoryIcon } from "./CategoryIcon";
 
 /**
@@ -33,8 +34,10 @@ export function ProductCard({ product }: { product: Product }) {
       <span className="text-[15px] font-bold md:text-base">{formatGHS(product.price)}</span>
       {soldOut ? (
         <span className="text-[13px] font-semibold text-stone-500">Sold out</span>
+      ) : product.reservation_eligible === false ? (
+        <span className="text-[13px] font-semibold text-stone-500 md:text-sm">Pay in full</span>
       ) : (
-        <span className="text-[13px] font-semibold text-brand md:text-sm">or {formatGHS(perMonth(product.price, 6))}/mo</span>
+        <span className="text-[13px] font-semibold text-brand md:text-sm">or from {formatGHS(lowestInstallment(product.price))}/week</span>
       )}
       {fewLeft && <span className="text-xs text-stone-500">Only {product.stock_qty} left</span>}
     </Link>

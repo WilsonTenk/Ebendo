@@ -38,6 +38,7 @@ export default async function ProductPage({ params }: Props) {
   const inStock = product.stock_qty > 0;
   const optionIds = optionsForProduct(product).map((o) => o.id);
   const goodToKnow = optionIds.includes("layaway") ? GOOD_TO_KNOW : GOOD_TO_KNOW_FULL;
+  const specs = product.specs ?? [];
 
   return (
     <main className="mx-auto max-w-7xl px-5 md:px-8 xl:px-16">
@@ -61,6 +62,7 @@ export default async function ProductPage({ params }: Props) {
 
         <div className="flex flex-col gap-5 md:gap-[22px]">
           <div className="flex flex-col gap-1.5 md:gap-2">
+            {product.brand && <p className="text-sm font-semibold uppercase tracking-wider text-stone-500">{product.brand}</p>}
             <h1 className="text-[30px] font-extrabold leading-[1.08] tracking-tight md:text-[44px] md:leading-[1.05]">
               {product.name}
             </h1>
@@ -100,11 +102,36 @@ export default async function ProductPage({ params }: Props) {
         </div>
       </section>
 
-      {product.description && (
+      {(specs.length > 0 || product.warranty || product.description) && (
         <section className="grid gap-3 pb-7 md:grid-cols-[1.1fr_1fr] md:gap-14 md:pb-16">
           <div className="flex flex-col gap-2.5 md:gap-3">
             <h2 className="text-xl font-extrabold md:text-2xl">Details</h2>
-            <p className="whitespace-pre-line text-[15px] leading-relaxed text-stone-600 md:text-base">{product.description}</p>
+            {specs.length > 0 && (
+              <ul className="flex list-disc flex-col gap-1.5 pl-[18px] text-[15px] leading-snug text-stone-600 md:text-base">
+                {specs.map((s) => (
+                  <li key={s} className="first-letter:uppercase">
+                    {s}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {product.description && (
+              <p className="whitespace-pre-line text-[15px] leading-relaxed text-stone-600 md:text-base">{product.description}</p>
+            )}
+            <dl className="mt-1 flex flex-wrap gap-x-6 gap-y-1 text-sm text-stone-500">
+              {product.warranty && (
+                <div className="flex gap-1.5">
+                  <dt className="font-semibold text-ink">Warranty</dt>
+                  <dd>{product.warranty}</dd>
+                </div>
+              )}
+              {product.sku && (
+                <div className="flex gap-1.5">
+                  <dt className="font-semibold text-ink">Shop code</dt>
+                  <dd>{product.sku}</dd>
+                </div>
+              )}
+            </dl>
           </div>
         </section>
       )}

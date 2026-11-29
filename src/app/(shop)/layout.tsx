@@ -10,7 +10,7 @@ export default function ShopLayout({ children }: { children: React.ReactNode }) 
       <header className="sticky top-0 z-30 border-b border-line bg-paper/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl items-center gap-6 px-5 py-3.5 md:gap-9 md:px-8 xl:px-16 md:py-4">
           <Logo className="h-7 md:h-8" />
-          <nav aria-label="Categories" className="hidden items-center gap-7 text-[15px] font-medium lg:flex">
+          <nav aria-label="Categories" className="hidden items-center gap-5 whitespace-nowrap text-[15px] font-medium xl:flex">
             {SHOP_CATEGORIES.map((c) => (
               <Link key={c.id} href={`/shop?category=${c.id}`} className="py-1.5 hover:text-brand">
                 {c.short}
@@ -45,7 +45,7 @@ export default function ShopLayout({ children }: { children: React.ReactNode }) 
           <div className="space-y-3">
             <Logo light className="h-7" />
             <p className="max-w-xs text-sm leading-relaxed">
-              Pay small small for fridges, TVs, phones and furniture. Collect from our shop when it&apos;s paid.
+              Pay small small for fridges, TVs, cookers, fans and more. Collect from our shop when it&apos;s paid.
             </p>
           </div>
           <FooterColumn

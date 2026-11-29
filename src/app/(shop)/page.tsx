@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { CategoryIcon } from "@/components/CategoryIcon";
 import { Hero, type HeroExample } from "@/components/Hero";
 import { Icon } from "@/components/Icon";
 import { ProductCard } from "@/components/ProductCard";
@@ -48,6 +47,31 @@ function heroExample(all: Product[]): HeroExample | null {
   };
 }
 
+/**
+ * A category's thumbnail: a few of its products grouped on the warm photo tile,
+ * with a soft light behind them. `zoom` makes the products lean in on hover.
+ */
+function CategoryThumb({ id, className = "", zoom = false }: { id: string; className?: string; zoom?: boolean }) {
+  return (
+    <span
+      className={`relative block overflow-hidden bg-tile bg-[radial-gradient(ellipse_70%_60%_at_50%_42%,rgba(255,255,255,0.75),transparent_70%)] ${className}`}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element -- small static WebP, already sized */}
+      <img
+        src={`/categories/${id}.webp`}
+        alt=""
+        width={800}
+        height={600}
+        loading="lazy"
+        decoding="async"
+        className={`absolute inset-0 h-full w-full object-contain ${
+          zoom ? "transition-transform duration-300 ease-out group-hover:scale-[1.04] motion-reduce:transition-none" : ""
+        }`}
+      />
+    </span>
+  );
+}
+
 export default async function Home({
   searchParams,
 }: {
@@ -65,12 +89,14 @@ export default async function Home({
   const all = await listProducts();
   const inStock = all.filter((p) => p.stock_qty > 0);
   const featured = SHOP_CATEGORIES.map((c) => inStock.find((p) => p.category === c.id)).filter(Boolean) as Product[];
+  const countIn = (category: string) => all.filter((p) => p.category === category).length;
 
   return (
     <main>
       <Hero example={heroExample(all)} />
 
-      {/* Shop by category: a simple list on phones, four tiles on larger screens */}
+      {/* Shop by category: a list with small thumbnails on phones, photo tiles on larger screens.
+          Thumbnails are real products from each category (public/categories, made by scripts/category-thumbnails.py). */}
       <section className="mx-auto max-w-7xl px-5 pb-8 md:px-8 xl:px-16 md:pb-16">
         <h2 className="text-[22px] font-extrabold tracking-tight md:text-[26px]">Shop by category</h2>
         <nav className="mt-2 flex flex-col md:hidden">
@@ -78,10 +104,11 @@ export default async function Home({
             <Link
               key={c.id}
               href={`/shop?category=${c.id}`}
-              className="flex min-h-[52px] items-center justify-between border-b border-line text-base font-medium"
+              className="flex min-h-[64px] items-center gap-3.5 border-b border-line py-2 text-base font-medium"
             >
-              <span>{c.label}</span>
-              <span className="text-sm text-stone-500">{all.filter((p) => p.category === c.id).length} →</span>
+              <CategoryThumb id={c.id} className="h-12 w-16 shrink-0 rounded-lg" />
+              <span className="min-w-0 flex-1">{c.label}</span>
+              <span className="shrink-0 text-sm text-stone-500">{countIn(c.id)} →</span>
             </Link>
           ))}
         </nav>
@@ -90,17 +117,34 @@ export default async function Home({
             <Link
               key={c.id}
               href={`/shop?category=${c.id}`}
-              className="flex flex-col gap-3.5 rounded-[18px] border border-line bg-white p-4 transition hover:border-stone-300"
+              className="group flex flex-col gap-3.5 rounded-[18px] border border-line bg-white p-3 transition hover:border-stone-300 hover:shadow-[0_6px_24px_-12px_rgba(60,42,26,0.25)]"
             >
-              <span className="flex aspect-[4/3] items-center justify-center rounded-xl bg-tile">
-                <CategoryIcon category={c.id} className="h-16 w-16 text-stone-400" />
-              </span>
-              <span className="flex items-center justify-between gap-2">
-                <span className="text-[17px] font-semibold">{c.label}</span>
-                <span className="shrink-0 text-sm text-stone-500">{all.filter((p) => p.category === c.id).length} items →</span>
+              <CategoryThumb id={c.id} className="aspect-[4/3] rounded-xl" zoom />
+              <span className="flex items-center justify-between gap-2 px-1 pb-1">
+                <span className="text-[17px] font-semibold leading-snug">{c.label}</span>
+                <span className="shrink-0 text-sm text-stone-500 transition group-hover:text-brand">
+                  {countIn(c.id)} items →
+                </span>
               </span>
             </Link>
           ))}
+          {/* Fills the last spot in the grid */}
+          <Link
+            href="/shop"
+            className="group flex flex-col justify-between gap-6 rounded-[18px] bg-ink p-6 text-white transition hover:bg-stone-800"
+          >
+            <span className="font-display text-[26px] font-extrabold leading-[1.1] tracking-tight">
+              Everything
+              <br />
+              in the shop
+            </span>
+            <span className="flex items-center justify-between gap-2">
+              <span className="text-sm text-stone-300">See all {all.length} items</span>
+              <span className="text-xl text-accent transition group-hover:translate-x-1" aria-hidden>
+                →
+              </span>
+            </span>
+          </Link>
         </div>
       </section>
 

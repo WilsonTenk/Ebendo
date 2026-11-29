@@ -7,9 +7,11 @@ import { formatGHS } from "@/lib/money";
 export type HeroExample = {
   name: string;
   price: number; // pesewas
-  monthly: number; // pesewas, for the 6-month plan
+  deposit: number; // pesewas, the 20% deposit
+  installment: number; // pesewas, each payment after the deposit
+  every: string; // "every 2 weeks"
   href: string;
-  months: string[]; // 6 short month labels, starting this month
+  labels: string[]; // one per payment, e.g. "Today", "13 Dec"…
 };
 
 const STEP_MS = 1300;
@@ -18,11 +20,11 @@ const TICKS = ["Price locked from day one", "MoMo or card", "SMS receipt every t
 
 /**
  * Home hero (UI board: Home / Home · desktop). The visual is a live example
- * plan: the month bar fills one payment at a time until the item is ready to
- * collect, and the SMS receipt updates with it.
+ * plan: the bar fills one payment at a time (deposit, then each payment) until
+ * the item is ready to collect, and the SMS receipt updates with it.
  */
 export function Hero({ example }: { example: HeroExample | null }) {
-  const total = 6;
+  const total = example?.labels.length ?? 1;
   const [tick, setTick] = useState(3);
   const [animate, setAnimate] = useState(false);
 
@@ -32,13 +34,14 @@ export function Hero({ example }: { example: HeroExample | null }) {
     setTick(1);
     const t = setInterval(() => setTick((s) => (s >= total + HOLD_STEPS ? 1 : s + 1)), STEP_MS);
     return () => clearInterval(t);
-  }, [example]);
+  }, [example, total]);
 
-  const paidMonths = Math.min(tick, total);
-  const done = paidMonths === total;
-  const paid = example ? Math.min(paidMonths * example.monthly, example.price) : 0;
+  const paidCount = Math.min(tick, total);
+  const done = paidCount === total;
+  const paidAfter = (k: number) => (example && k > 0 ? Math.min(example.deposit + (k - 1) * example.installment, example.price) : 0);
+  const paid = paidAfter(paidCount);
   const left = example ? example.price - paid : 0;
-  const lastPayment = example ? paid - Math.min((paidMonths - 1) * example.monthly, example.price) : 0;
+  const lastPayment = paid - paidAfter(paidCount - 1);
 
   return (
     <section className="mx-auto grid max-w-7xl items-center gap-12 px-5 pb-10 pt-7 md:px-8 xl:px-16 md:pb-20 md:pt-14 lg:grid-cols-[1.05fr_1fr] lg:gap-14">
@@ -54,8 +57,8 @@ export function Hero({ example }: { example: HeroExample | null }) {
           <span className="text-brand">Carry it home.</span>
         </h1>
         <p className="max-w-md text-[17px] leading-relaxed text-stone-600 md:text-[19px]">
-          Fridges, TVs, phones and furniture. Lock today&apos;s price, pay with Mobile Money over 1 to 6 months, and
-          collect your item once it&apos;s fully paid.
+          Fridges, TVs, cookers, fans and more. Pay a 20% deposit, then small amounts weekly or every two weeks over 30,
+          60 or 90 days — or pay in full. Collect your item once it&apos;s fully paid.
         </p>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
           <Link
@@ -88,7 +91,7 @@ export function Hero({ example }: { example: HeroExample | null }) {
 
           {/* SMS receipt */}
           <div
-            key={paidMonths}
+            key={paidCount}
             aria-hidden
             className={`absolute right-3 top-4 w-[186px] rounded-2xl rounded-tr-md bg-white px-3 py-2.5 text-xs leading-snug shadow-[0_12px_28px_-12px_rgba(26,23,20,0.4)] md:right-0 md:top-8 md:w-60 ${
               animate ? "animate-[fade_.45s_ease]" : ""
@@ -119,20 +122,20 @@ export function Hero({ example }: { example: HeroExample | null }) {
                 <p className="mt-0.5 truncate text-[15px] font-bold">{example.name}</p>
               </div>
               <p className="shrink-0 text-right leading-tight">
-                <span className="block text-[15px] font-bold">{formatGHS(example.monthly)}</span>
-                <span className="text-xs text-stone-500">a month</span>
+                <span className="block text-[15px] font-bold">{formatGHS(example.installment)}</span>
+                <span className="text-xs text-stone-500">{example.every}</span>
               </p>
             </div>
-            <div className="flex gap-[5px]" role="img" aria-label={`${paidMonths} of ${total} monthly payments made`}>
-              {example.months.map((m, i) => (
+            <div className="flex gap-[5px]" role="img" aria-label={`${paidCount} of ${total} payments made`}>
+              {example.labels.map((m, i) => (
                 <div key={m + i} className="flex flex-1 flex-col items-center gap-1.5">
                   <div className="h-2.5 w-full overflow-hidden rounded-[3px] bg-line">
                     <div
                       className={`h-full transition-[width] duration-500 ease-out ${done ? "bg-green-700" : "bg-brand"}`}
-                      style={{ width: i < paidMonths ? "100%" : "0%" }}
+                      style={{ width: i < paidCount ? "100%" : "0%" }}
                     />
                   </div>
-                  <span className={`text-[11px] font-medium ${i < paidMonths ? "text-ink" : "text-stone-400"}`}>{m}</span>
+                  <span className={`text-[11px] font-medium ${i < paidCount ? "text-ink" : "text-stone-400"}`}>{m}</span>
                 </div>
               ))}
             </div>

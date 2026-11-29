@@ -15,7 +15,7 @@ export const ENDED_REASON: Record<NonNullable<Plan["ended_reason"]>, string> = {
   no_deposit: "No first payment within 48 hours",
   cancelled_by_customer: "Cancelled by the customer",
   cancelled_by_staff: "Cancelled at the shop",
-  expired: "End date passed before it was fully paid",
+  expired: "Not fully paid by the end of the grace period",
 };
 
 export const localPhone = (phone: string) => phone.replace(/^\+233/, "0");

@@ -3,11 +3,11 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ErrorNote } from "@/components/ErrorNote";
 import { isDemo } from "@/lib/catalog";
-import { rules } from "@/lib/config";
+import { minimumPayment } from "@/lib/payment-options";
 import { formatGHS } from "@/lib/money";
 import { getPlanDetail } from "@/lib/plan-data";
 import { localPhone } from "@/lib/plan-status";
-import { balance, isOpen, minDeposit } from "@/lib/plans";
+import { balance, isOpen } from "@/lib/plans";
 import { recordCash } from "../../../../actions";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +27,7 @@ export default async function RecordCash({
 
   const owed = balance(plan);
   const first = plan.status === "pending_deposit";
-  const min = first ? minDeposit(plan.price) : Math.min(rules.minPayment, owed);
+  const min = minimumPayment(plan);
   const quick = [100_00, 200_00, 500_00].filter((a) => a >= min && a < owed);
   const input = "h-14 w-full rounded-xl border border-stone-300 bg-white px-4";
 
@@ -54,7 +54,7 @@ export default async function RecordCash({
           </p>
           <p className="text-sm text-stone-500">
             {localPhone(plan.customers.phone)} · {formatGHS(owed)} left to pay
-            {first && ` · first payment must be at least ${formatGHS(min)}`}
+            {first && (plan.payment_option === "full" ? ` · paying in full: ${formatGHS(min)}` : ` · first payment must be at least ${formatGHS(min)}`)}
           </p>
         </div>
 

@@ -17,7 +17,6 @@ import { creditBalance, getPlanDetail } from "@/lib/plan-data";
 import {
   balance,
   isOpen,
-  minDeposit,
   moneyError,
   normalizeGhPhone,
   receiptMessage,
@@ -25,6 +24,7 @@ import {
   type Plan,
   type RecordResult,
 } from "@/lib/plans";
+import { minimumPayment } from "@/lib/payment-options";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
 const go = (path: string, params: Record<string, string>): never =>
@@ -84,8 +84,9 @@ export async function signOutCustomer() {
 // ------------------------------------------------------------ cancel
 
 /**
- * Customer stops paying: the item goes back on sale and 100% of what they
- * paid becomes store credit. Requires a verified phone. No cash refunds.
+ * Customer stops paying: the item goes back on sale and what they paid
+ * becomes store credit, minus the cancel fee (rules.cancelFeeFraction).
+ * Requires a verified phone. No cash refunds.
  */
 export async function cancelPlanByCustomer(formData: FormData) {
   const ref = String(formData.get("ref") ?? "");
@@ -100,13 +101,16 @@ export async function cancelPlanByCustomer(formData: FormData) {
     p_plan_id: plan!.id,
     p_reason: "cancelled_by_customer",
     p_by: null,
+    p_fee_fraction: rules.cancelFeeFraction,
   });
   if (error) throw error;
   const ended = (data as { ended: boolean; plan: Plan }).plan;
   if (ended.credited_amount > 0) {
     await textCustomer(
       ended,
-      `Ebendo: you cancelled plan ${ref}. The item is back on sale and the ${formatGHS(ended.credited_amount)} you paid is now your store credit. Use it on any item: ${siteUrl}/credit`,
+      `Ebendo: you cancelled plan ${ref}. The item is back on sale and ${formatGHS(ended.credited_amount)} is now your store credit${
+        ended.admin_fee > 0 ? ` (after the ${formatGHS(ended.admin_fee)} admin fee)` : ""
+      }. Use it on any item: ${siteUrl}/credit`,
     );
   }
   go("/credit", { ended: ref });
@@ -128,7 +132,7 @@ export async function payWithCredit(formData: FormData) {
   const owed = balance(plan!);
   const credit = await creditBalance(plan!.customer_id);
   const first = plan!.status === "pending_deposit";
-  const min = first ? minDeposit(plan!.price) : Math.min(rules.minPayment, owed);
+  const min = minimumPayment(plan!);
   if (!(amount > 0) || amount > Math.min(credit, owed)) {
     go(path, { credit: "1", error: `You can use up to ${formatGHS(Math.min(credit, owed))} of credit on this plan.` });
   }
@@ -136,7 +140,9 @@ export async function payWithCredit(formData: FormData) {
     go(path, {
       credit: "1",
       error: first
-        ? `The first payment must be at least ${formatGHS(min)}. Pay the first payment by MoMo or card, then use your credit.`
+        ? plan!.payment_option === "full"
+          ? `Paying in full needs ${formatGHS(min)}. Your credit isn't enough on its own — use it with Pay small small instead.`
+          : `The first payment must be at least ${formatGHS(min)}. Pay the first payment by MoMo or card, then use your credit.`
         : `The minimum payment is ${formatGHS(min)}.`,
     });
   }

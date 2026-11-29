@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { rules, siteUrl } from "./config";
 import { formatGHS } from "./money";
+import { PAYMENT_OPTIONS } from "./payment-options";
 import type { PaystackTransaction } from "./paystack";
 import { sendSms } from "./sms";
 import { supabaseAdmin } from "./supabase/admin";
@@ -12,7 +13,13 @@ export type Plan = {
   product_id: string;
   price: number;
   total_paid: number;
-  duration_months: number;
+  /** Old plans only (1–6 months); new plans use duration_days. Null for pay in full. */
+  duration_months: number | null;
+  /** 30, 60 or 90 for pay small small; null for pay in full. */
+  duration_days: number | null;
+  installment_frequency: "weekly" | "biweekly" | null;
+  /** Admin fee kept when the plan ended unpaid or was cancelled (pesewas). */
+  admin_fee: number;
   status: "pending_deposit" | "active" | "completed" | "collected" | "cancelled" | "defaulted";
   activated_at: string | null;
   due_date: string | null;
@@ -23,6 +30,8 @@ export type Plan = {
   ended_at: string | null;
   ended_reason: "no_deposit" | "cancelled_by_customer" | "cancelled_by_staff" | "expired" | null;
   credited_amount: number;
+  /** How it was bought: "full" or "layaway" (see src/lib/payment-options.ts). */
+  payment_option: "full" | "layaway";
 };
 
 /** Plans that can still take money. */
@@ -57,8 +66,9 @@ export function paystackEmail(email: string | null | undefined, phone: string) {
 
 export const balance = (p: Pick<Plan, "price" | "total_paid">) => Math.max(p.price - p.total_paid, 0);
 
+/** Smallest first payment for pay small small. Prefer minimumPayment() from payment-options for a plan. */
 export function minDeposit(price: number) {
-  return Math.max(Math.ceil(price * rules.minDepositFraction), Math.min(rules.minPayment, price));
+  return PAYMENT_OPTIONS.layaway.minFirstPayment(price);
 }
 
 /**

@@ -11,15 +11,17 @@ type Row = Plan & { customers: { full_name: string; phone: string }; products: {
 const DAY = 86_400_000;
 /** Ghana is on UTC all year, so UTC dates are shop dates. */
 const dayString = (d: Date) => d.toISOString().slice(0, 10);
+const feePct = (f: number) => `${Math.round(f * 100)}%`;
 
 /**
  * Runs daily at 09:00 (see vercel.json). It:
  *  1. drops plans whose first payment never came (48 hours);
- *  2. ends plans whose end date has passed before they were fully paid:
- *     the item goes back into stock and 100% of what was paid becomes
- *     store credit (client rule: no cash refunds);
- *  3. warns customers 7 days and 1 day before their end date;
- *  4. reminds customers who are behind an even payment pace (at most weekly).
+ *  2. ends plans still unpaid once the end date AND the grace period
+ *     (rules.graceDays) have passed: the item goes back into stock and what
+ *     was paid becomes store credit minus the admin fee (rules.forfeitFeeFraction);
+ *  3. on the day after the end date, tells the customer how long the grace lasts;
+ *  4. warns customers 7 days and 1 day before their end date;
+ *  5. reminds customers who are behind an even payment pace (at most weekly).
  * Vercel Cron calls it with `Authorization: Bearer $CRON_SECRET`.
  */
 export async function GET(req: Request) {
@@ -30,7 +32,6 @@ export async function GET(req: Request) {
 
   const db = supabaseAdmin();
   const now = new Date();
-  const today = dayString(now);
 
   async function text(plan: Row, message: string) {
     const result = await sendSms(plan.customers.phone, message);
@@ -46,17 +47,23 @@ export async function GET(req: Request) {
     .eq("status", "pending_deposit")
     .lt("created_at", cutoff);
 
-  // 2. End plans whose end date has passed.
+  // 2. End plans whose end date + grace period has passed.
+  const graceCutoff = dayString(new Date(now.getTime() - rules.graceDays * DAY)); // end dates before this are out of grace
   const { data: expired, error: expErr } = await db
     .from("plans")
     .select("*, customers(full_name, phone), products(name)")
     .eq("status", "active")
-    .lt("due_date", today)
+    .lt("due_date", graceCutoff)
     .returns<Row[]>();
   if (expErr) throw expErr;
   let ended = 0;
   for (const plan of expired ?? []) {
-    const { data, error } = await db.rpc("end_plan", { p_plan_id: plan.id, p_reason: "expired", p_by: null });
+    const { data, error } = await db.rpc("end_plan", {
+      p_plan_id: plan.id,
+      p_reason: "expired",
+      p_by: null,
+      p_fee_fraction: rules.forfeitFeeFraction,
+    });
     if (error) {
       console.error(`end_plan failed for ${plan.ref}`, error);
       continue;
@@ -64,13 +71,14 @@ export async function GET(req: Request) {
     const result = data as { ended: boolean; plan: Plan };
     if (!result.ended) continue;
     ended++;
+    const fee = result.plan.admin_fee > 0 ? ` (after the ${formatGHS(result.plan.admin_fee)} admin fee)` : "";
     await text(
       plan,
-      `Ebendo: plan ${plan.ref} for ${plan.products.name} reached its end date before it was fully paid, so the item is back on sale. The ${formatGHS(result.plan.credited_amount)} you paid is now your store credit. Use it on any item: ${siteUrl}/credit`,
+      `Ebendo: plan ${plan.ref} for ${plan.products.name} wasn't fully paid by the end of the grace period, so the item is back on sale. ${formatGHS(result.plan.credited_amount)} is now your store credit${fee}. Use it on any item: ${siteUrl}/credit`,
     );
   }
 
-  // 3 + 4. Warnings before the end date, and catch-up reminders.
+  // 3–5. Grace notices, warnings before the end date, and catch-up reminders.
   const { data: plans, error } = await db
     .from("plans")
     .select("*, customers(full_name, phone), products(name)")
@@ -81,6 +89,7 @@ export async function GET(req: Request) {
   const remindBefore = now.getTime() - rules.reminderIntervalDays * DAY;
   const in7 = dayString(new Date(now.getTime() + 7 * DAY));
   const in1 = dayString(new Date(now.getTime() + 1 * DAY));
+  const yesterday = dayString(new Date(now.getTime() - DAY));
   let warned = 0;
   let reminded = 0;
 
@@ -90,9 +99,14 @@ export async function GET(req: Request) {
     const link = `${siteUrl}/plan/${plan.ref}`;
     let message: string | null = null;
 
-    if (plan.due_date === in7 || plan.due_date === in1) {
+    if (plan.due_date === yesterday) {
+      // End date just passed: the grace period starts.
+      const lastDay = dayString(new Date(new Date(plan.due_date).getTime() + rules.graceDays * DAY));
+      message = `Hi ${firstName}, your Ebendo plan for ${plan.products.name} passed its end date. You have ${rules.graceDays} days (until ${lastDay}) to pay the ${left} left and keep it. After that it goes back on sale and what you paid becomes store credit, minus a ${feePct(rules.forfeitFeeFraction)} admin fee. Pay here or with cash at the shop: ${link}`;
+      if (await text(plan, message)) warned++;
+    } else if (plan.due_date === in7 || plan.due_date === in1) {
       const when = plan.due_date === in1 ? "tomorrow" : "in 7 days";
-      message = `Hi ${firstName}, your Ebendo plan for ${plan.products.name} ends ${when} (${plan.due_date}). Balance: ${left}. If it isn't fully paid by then, the item goes back on sale and what you paid becomes store credit. Pay here: ${link}`;
+      message = `Hi ${firstName}, your Ebendo plan for ${plan.products.name} ends ${when} (${plan.due_date}). Balance: ${left}. Pay here or with cash at the shop: ${link}`;
       if (await text(plan, message)) warned++;
     } else {
       const behindBy = expectedPaidBy(plan, now) - plan.total_paid;

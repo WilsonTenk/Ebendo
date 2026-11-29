@@ -1,5 +1,7 @@
 import { isDemo } from "./catalog";
 import { DEMO_PRODUCTS } from "./demo-products";
+import { rules } from "./config";
+import { creditAfterFee } from "./payment-options";
 import type { Plan } from "./plans";
 import { supabaseAdmin } from "./supabase/admin";
 
@@ -57,12 +59,15 @@ function demoPlan(
   slug: string,
   customer: [string, string],
   status: Plan["status"],
-  months: number,
+  /** Pay small small: [days, frequency]. Pay in full: null. */
+  term: [days: 30 | 60 | 90, every: "weekly" | "biweekly"] | null,
   startedDaysAgo: number,
   payments: DemoPay[],
   ended?: { reason: NonNullable<Plan["ended_reason"]>; daysAgo: number },
-): PlanDetail {
-  const product = DEMO_PRODUCTS.find((p) => p.slug === slug)!;
+  option: Plan["payment_option"] = "layaway",
+): PlanDetail | null {
+  const product = DEMO_PRODUCTS.find((p) => p.slug === slug);
+  if (!product) return null; // demo catalog changed: skip this sample
   const total = payments.reduce((s, [c]) => s + c * 100, 0);
   return {
     id: `demo-plan-${n}`,
@@ -71,17 +76,21 @@ function demoPlan(
     product_id: product.id,
     price: product.price,
     total_paid: total,
-    duration_months: months,
+    duration_months: null,
+    duration_days: term ? term[0] : null,
+    installment_frequency: term ? term[1] : null,
+    admin_fee: ended ? total - creditAfterFee(total, rules.forfeitFeeFraction) : 0,
     status,
     activated_at: payments.length ? iso(startedDaysAgo) : null,
-    due_date: payments.length ? date(months * 30 - startedDaysAgo) : null,
-    completed_at: status === "completed" || status === "collected" ? iso(2) : null,
+    due_date: payments.length ? date((term ? term[0] : 0) - startedDaysAgo) : null,
+    completed_at: status === "completed" || status === "collected" ? iso(payments.at(-1)?.[1] ?? 2) : null,
     collected_at: status === "collected" ? iso(1) : null,
     last_reminded_at: null,
     created_at: iso(startedDaysAgo),
     ended_at: ended ? iso(ended.daysAgo) : null,
     ended_reason: ended?.reason ?? null,
-    credited_amount: ended ? total : 0,
+    credited_amount: ended ? creditAfterFee(total, rules.forfeitFeeFraction) : 0,
+    payment_option: option,
     customers: { full_name: customer[0], phone: customer[1] },
     products: { name: product.name, slug: product.slug, category: product.category, image_url: product.image_url },
     payments: payments.map(([c, d, how, receipt, by]) => ({
@@ -96,40 +105,105 @@ function demoPlan(
   };
 }
 
-const DEMO_PLANS: PlanDetail[] = [
-  demoPlan(1, "hisense-2-door-fridge-205l", ["Akosua Mensah", "+233240000001"], "active", 6, 70, [
-    [530, 70, "mobile_money"],
-    [900, 45, "cash", "C-0017", "kojo@ebendo.example"],
-    [750, 20, "card"],
-    [1000, 3, "mobile_money"],
-  ]),
-  demoPlan(2, "samsung-galaxy-a15", ["Kwame Boateng", "+233200000002"], "completed", 3, 80, [
-    [500, 80, "mobile_money"],
-    [800, 50, "cash", "C-0011", "abena@ebendo.example"],
-    [1100, 2, "mobile_money"],
-  ]),
-  demoPlan(
-    3,
-    "3-seater-fabric-sofa",
-    ["Ama Owusu", "+233550000003"],
-    "defaulted",
-    4,
-    130,
-    [
-      [450, 130, "mobile_money"],
-      [600, 90, "mobile_money"],
-    ],
-    { reason: "expired", daysAgo: 10 },
-  ),
-  demoPlan(4, "nasco-32-led-tv", ["Yaw Asante", "+233270000004"], "pending_deposit", 3, 0, []),
-  demoPlan(5, "tecno-spark-20", ["Efua Addo", "+233240000005"], "collected", 2, 60, [
-    [200, 60, "mobile_money"],
-    [1650, 5, "card"],
-  ]),
-  demoPlan(6, "midea-split-air-conditioner-1-5hp", ["Kofi Darko", "+233500000006"], "active", 6, 10, [
-    [700, 10, "cash", "C-0040", "abena@ebendo.example"],
-  ]),
-];
+const DEMO_PLANS: PlanDetail[] = (
+  [
+    demoPlan(
+      1,
+      "hisense-205l-double-door-top-freezer-refrigerator-rd-21dr4",
+      ["Akosua Mensah", "+233240000001"],
+      "active",
+      [90, "weekly"],
+      70,
+      [
+        [780, 70, "mobile_money"],
+        [900, 45, "cash", "C-0017", "kojo@ebendo.example"],
+        [600, 20, "card"],
+        [600, 3, "mobile_money"],
+      ],
+    ),
+    demoPlan(
+      2,
+      "hisense-43-inch-smart-full-hd-led-tv-43a4k",
+      ["Kwame Boateng", "+233200000002"],
+      "completed",
+      [90, "biweekly"],
+      80,
+      [
+        [570, 80, "mobile_money"],
+        [1000, 50, "cash", "C-0011", "abena@ebendo.example"],
+        [1280, 2, "mobile_money"],
+      ],
+    ),
+    // Ended unpaid: 60-day plan, end date 15 days ago, grace ran out 8 days ago.
+    demoPlan(
+      3,
+      "nasco-7-0kg-twin-tub-semi-automatic-washing-machine-nwm-70tt",
+      ["Ama Owusu", "+233550000003"],
+      "defaulted",
+      [60, "weekly"],
+      75,
+      [
+        [440, 75, "mobile_money"],
+        [610, 50, "mobile_money"],
+      ],
+      { reason: "expired", daysAgo: 8 },
+    ),
+    demoPlan(
+      4,
+      "nasco-32-inch-digital-led-tv-frameless-nled-32f",
+      ["Yaw Asante", "+233270000004"],
+      "pending_deposit",
+      [60, "weekly"],
+      0,
+      [],
+    ),
+    demoPlan(
+      5,
+      "binatone-2-burner-auto-ignition-gas-cooker-gc-2002",
+      ["Efua Addo", "+233240000005"],
+      "collected",
+      [60, "biweekly"],
+      60,
+      [
+        [100, 60, "mobile_money"],
+        [360, 5, "card"],
+      ],
+    ),
+    demoPlan(
+      6,
+      "hisense-1-5hp-split-air-conditioner-inverter-as-12tg",
+      ["Kofi Darko", "+233500000006"],
+      "active",
+      [90, "biweekly"],
+      10,
+      [[930, 10, "cash", "C-0040", "abena@ebendo.example"]],
+    ),
+    // Paid in full today: ready to collect straight away.
+    demoPlan(
+      7,
+      "binatone-blender-with-grinder-1-5l-blg-450",
+      ["Abena Sarpong", "+233240000007"],
+      "completed",
+      null,
+      0,
+      [[380, 0, "mobile_money"]],
+      undefined,
+      "full",
+    ),
+    // Pay in full, waiting for the payment (preview of step 3 for "Pay in full").
+    demoPlan(
+      8,
+      "samsung-43-inch-crystal-uhd-4k-smart-tv-cu7000",
+      ["Yaw Mensah", "+233270000008"],
+      "pending_deposit",
+      null,
+      0,
+      [],
+      undefined,
+      "full",
+    ),
+  ] as (PlanDetail | null)[]
+).filter((p): p is PlanDetail => p !== null);
 
 const DEMO_CUSTOMERS: Customer[] = DEMO_PLANS.map((p) => ({
   id: p.customer_id,
@@ -143,11 +217,11 @@ const DEMO_CREDIT: Record<string, CreditEntry[]> = {
   "demo-customer-3": [
     {
       id: "demo-credit-1",
-      amount: 1050_00,
+      amount: 945_00, // GH₵1,050 paid, minus the 10% admin fee
       kind: "plan_ended",
-      note: "Plan EB-SAMPLE0003 reached its end date before it was fully paid",
+      note: "Plan EB-SAMPLE0003 ended unpaid after the grace period (admin fee kept: GH₵105)",
       created_by: null,
-      created_at: iso(10),
+      created_at: iso(8),
       plan_id: "demo-plan-3",
     },
   ],
@@ -314,3 +388,4 @@ export async function creditBalance(customerId: string): Promise<number> {
 export const SAMPLE_PLAN_REF = "EB-SAMPLE0001";
 /** Preview mode: a sample plan still waiting for its first payment. */
 export const DEMO_PENDING_REF = "EB-SAMPLE0004";
+export const DEMO_PENDING_FULL_REF = "EB-SAMPLE0008";

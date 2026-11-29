@@ -9,10 +9,11 @@ import { isDemo } from "@/lib/catalog";
 import { maskPhone, verifiedPhone } from "@/lib/customer-auth";
 import { formatGHS } from "@/lib/money";
 import { creditBalance, getPlanDetail } from "@/lib/plan-data";
-import { balance, minDeposit } from "@/lib/plans";
+import { getOption, isFrequency, minimumPayment, termsSummary } from "@/lib/payment-options";
+import { balance } from "@/lib/plans";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Start a plan · First payment", robots: { index: false } };
+export const metadata: Metadata = { title: "Checkout · Payment", robots: { index: false } };
 
 /** Start a plan, step 3 of 3: the first payment, by MoMo/card (Paystack), store credit, or cash at the shop. */
 export default async function FirstPayment({
@@ -27,7 +28,9 @@ export default async function FirstPayment({
   if (!plan) notFound();
   if (plan.status !== "pending_deposit") redirect(`/plan/${ref}`);
 
-  const min = minDeposit(plan.price);
+  const option = getOption(plan.payment_option);
+  const full = option.id === "full";
+  const min = minimumPayment(plan); // full: the whole price; small small: the first payment
   const owed = balance(plan);
   const verified = (await verifiedPhone()) === plan.customers.phone;
   const credit = verified ? await creditBalance(plan.customer_id) : 0;
@@ -40,13 +43,15 @@ export default async function FirstPayment({
       <div className="flex max-w-[560px] flex-col gap-6 md:gap-7">
         <StepHeader
           step={3}
-          backHref={`/start/${plan.products.slug}?months=${plan.duration_months}`}
+          backHref={`/start/${plan.products.slug}?option=${option.id}${
+            plan.duration_days ? `&days=${plan.duration_days}&every=${plan.installment_frequency}` : ""
+          }`}
           backLabel="Back to your details"
         />
         <div>
-          <h1 className="text-[28px] font-extrabold tracking-tight md:text-[40px]">Your first payment</h1>
+          <h1 className="text-[28px] font-extrabold tracking-tight md:text-[40px]">{full ? "Pay for your order" : "Your first payment"}</h1>
           <p className="mt-2 text-[15px] text-stone-600 md:text-base">
-            Hi {plan.customers.full_name.split(" ")[0]}, your plan reference is{" "}
+            Hi {plan.customers.full_name.split(" ")[0]}, your {full ? "order" : "plan"} reference is{" "}
             <b className="font-mono tracking-wide text-ink">{ref}</b>. We&apos;ll text it to you too.
           </p>
         </div>
@@ -68,19 +73,29 @@ export default async function FirstPayment({
                 step="0.01"
                 min={min / 100}
                 max={creditUse / 100}
-                defaultValue={creditUse / 100}
-                className="h-12 rounded-xl border border-[#d8cdeb] bg-white px-4 text-lg font-bold"
+                defaultValue={(full ? min : creditUse) / 100}
+                readOnly={full}
+                className="h-12 rounded-xl border border-[#d8cdeb] bg-white px-4 text-lg font-bold read-only:bg-credit-soft"
               />
             </label>
             <button className="h-[52px] rounded-xl bg-credit text-base font-semibold text-white">
-              Start plan with store credit
+              {full ? `Pay ${formatGHS(min)} with store credit` : "Start plan with store credit"}
             </button>
             <p className="text-center text-xs text-stone-500">No Paystack step needed</p>
           </form>
         ) : verified && credit > 0 ? (
           <p className="rounded-[14px] bg-credit-soft p-4 text-sm text-credit">
-            You have {formatGHS(credit)} store credit, but the first payment must be at least {formatGHS(min)}. Pay the first
-            payment below, then use your credit on your plan page.
+            {full ? (
+              <>
+                You have {formatGHS(credit)} store credit — not enough to pay the full {formatGHS(min)}. You can use it with Pay small
+                small instead, or pay in full below.
+              </>
+            ) : (
+              <>
+                You have {formatGHS(credit)} store credit, but the first payment must be at least {formatGHS(min)}. Pay the first
+                payment below, then use your credit on your plan page.
+              </>
+            )}
           </p>
         ) : verified ? null : wantsCredit || sent ? (
           <div className="flex flex-col gap-3 rounded-[14px] border border-line bg-white p-4">
@@ -97,28 +112,36 @@ export default async function FirstPayment({
         <form action={payTowardsPlan} className="flex flex-col gap-4">
           <input type="hidden" name="ref" value={ref} />
           <input type="hidden" name="step" value="first" />
-          <label className="flex flex-col gap-1.5 text-sm font-semibold">
-            Amount to pay now (GH₵)
-            <input
-              name="amount"
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              required
-              min={min / 100}
-              max={owed / 100}
-              defaultValue={Math.ceil(min / 100)}
-              className="h-14 rounded-xl border border-stone-300 bg-white px-4 text-[22px] font-bold focus:border-ink focus:outline-none"
-            />
-            <span className="text-[13px] font-normal text-stone-500">
-              At least {formatGHS(min)}. Pay more if you like — it all goes to your balance.
-            </span>
-          </label>
+          {full ? (
+            <div className="flex items-baseline justify-between rounded-xl border border-line bg-white px-4 py-4">
+              <input type="hidden" name="amount" value={min / 100} />
+              <span className="text-sm font-semibold">Amount to pay</span>
+              <b className="font-display text-[26px]">{formatGHS(min)}</b>
+            </div>
+          ) : (
+            <label className="flex flex-col gap-1.5 text-sm font-semibold">
+              Amount to pay now (GH₵)
+              <input
+                name="amount"
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                required
+                min={min / 100}
+                max={owed / 100}
+                defaultValue={Math.ceil(min / 100)}
+                className="h-14 rounded-xl border border-stone-300 bg-white px-4 text-[22px] font-bold focus:border-ink focus:outline-none"
+              />
+              <span className="text-[13px] font-normal text-stone-500">
+                At least {formatGHS(min)}. Pay more if you like — it all goes to your balance.
+              </span>
+            </label>
+          )}
           <button
             disabled={isDemo}
             className="h-[54px] rounded-xl bg-brand text-base font-semibold text-white hover:bg-brand-dark disabled:opacity-50 md:h-14"
           >
-            Pay with MoMo or card
+            {full ? `Pay ${formatGHS(min)} with MoMo or card` : "Pay with MoMo or card"}
           </button>
           <p className="text-center text-[13px] text-stone-500">
             {isDemo ? "Payments are switched off in preview mode." : "Secure payment by Paystack"}
@@ -127,15 +150,20 @@ export default async function FirstPayment({
 
         <p className="rounded-xl border border-dashed border-stone-300 px-4 py-3 text-[13px] leading-normal text-stone-600">
           <b className="text-ink">Prefer cash?</b> Bring your reference <b className="whitespace-nowrap font-mono text-ink">{ref}</b> to our shop on Graphic Road within 48 hours and
-          pay the first payment at the counter.
+          pay {full ? "for it at the counter — then take it home" : "the first payment at the counter"}.
         </p>
       </div>
 
       <PlanSummary
         product={product}
-        months={plan.duration_months}
         minFirst={min}
         changeHref={`/products/${plan.products.slug}`}
+        option={{ id: option.id, label: option.label }}
+        terms={
+          plan.duration_days && isFrequency(plan.installment_frequency)
+            ? termsSummary(plan.price, plan.duration_days, plan.installment_frequency)
+            : undefined
+        }
       />
     </main>
   );

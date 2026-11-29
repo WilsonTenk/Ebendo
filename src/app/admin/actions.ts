@@ -5,8 +5,9 @@ import { redirect } from "next/navigation";
 import { CATEGORIES, MAX_PHOTOS, productPhotos, slugify } from "@/lib/catalog";
 import { formatGHS, cedisToPesewas } from "@/lib/money";
 import { getPlanDetail } from "@/lib/plan-data";
-import { balance, isOpen, minDeposit, moneyError, receiptMessage, textCustomer, type Plan, type RecordResult } from "@/lib/plans";
+import { balance, isOpen, moneyError, receiptMessage, textCustomer, type Plan, type RecordResult } from "@/lib/plans";
 import { rules, siteUrl } from "@/lib/config";
+import { minimumPayment } from "@/lib/payment-options";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { isAdminEmail, requireAdmin, supabaseAuth } from "@/lib/supabase/server";
 
@@ -46,8 +47,8 @@ const planPath = (ref: string) => `/admin/plans/${ref}`;
 const back = (path: string, msg: string): never => redirect(`${path}?error=${encodeURIComponent(msg)}`);
 
 /** The smallest payment a plan accepts right now (first payment, or a top-up). */
-function minimumFor(plan: Pick<Plan, "status" | "price" | "total_paid">) {
-  return plan.status === "pending_deposit" ? minDeposit(plan.price) : Math.min(rules.minPayment, balance(plan));
+function minimumFor(plan: Pick<Plan, "status" | "price" | "total_paid" | "payment_option">) {
+  return minimumPayment(plan);
 }
 
 /** Staff take cash at the counter. Saved with their email and a receipt number; can't be edited. */
@@ -84,7 +85,7 @@ export async function recordCash(formData: FormData) {
   redirect(`${planPath(ref)}?done=cash&receipt=${encodeURIComponent(result.receipt_no ?? "")}`);
 }
 
-/** Customer at the counter wants to stop: item back in stock, everything paid becomes store credit. */
+/** Customer at the counter wants to stop: item back in stock, what was paid becomes store credit minus the cancel fee. */
 export async function cancelPlanByStaff(formData: FormData) {
   const staff = await requireAdmin();
   const ref = String(formData.get("ref") ?? "");
@@ -95,6 +96,7 @@ export async function cancelPlanByStaff(formData: FormData) {
     p_plan_id: plan!.id,
     p_reason: "cancelled_by_staff",
     p_by: staff.email ?? null,
+    p_fee_fraction: rules.cancelFeeFraction,
   });
   if (error) throw error;
   const ended = data as { ended: boolean; plan: Plan };
@@ -102,7 +104,9 @@ export async function cancelPlanByStaff(formData: FormData) {
   if (ended.plan.credited_amount > 0) {
     await textCustomer(
       ended.plan,
-      `Ebendo: plan ${ref} has been cancelled. The item is back on sale and the ${formatGHS(ended.plan.credited_amount)} you paid is now your store credit. Use it on any item: ${siteUrl}/credit`,
+      `Ebendo: plan ${ref} has been cancelled. The item is back on sale and ${formatGHS(ended.plan.credited_amount)} is now your store credit${
+        ended.plan.admin_fee > 0 ? ` (after the ${formatGHS(ended.plan.admin_fee)} admin fee)` : ""
+      }. Use it on any item: ${siteUrl}/credit`,
     );
   }
   revalidatePath("/admin");

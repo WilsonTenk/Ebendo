@@ -9,7 +9,7 @@ const bricolage = Bricolage_Grotesque({ variable: "--font-bricolage", subsets: [
 export const metadata: Metadata = {
   title: { default: "Ebendo — Pay small small", template: "%s · Ebendo" },
   description:
-    "Home appliances, electronics, furniture and phones in Accra. Pay small small over 1 to 6 months, collect when fully paid.",
+    "Home appliances and electronics in Accra. Pay in full, or pay small small: a 20% deposit, then weekly or two-weekly payments over 30, 60 or 90 days. Collect when fully paid.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

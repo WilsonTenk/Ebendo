@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { formatGHS, perMonth } from "@/lib/money";
+import { formatGHS } from "@/lib/money";
 import { CategoryIcon } from "./CategoryIcon";
 
-const STEPS = ["Choose plan", "Your details", "First payment"] as const;
+const STEPS = ["How to pay", "Your details", "Payment"] as const;
 
 /** "Step 2 of 3 · Your details": a 3-part bar on phones, numbered steps on desktop. */
 export function StepHeader({ step, backHref, backLabel }: { step: 2 | 3; backHref: string; backLabel: string }) {
@@ -55,20 +55,25 @@ export function StepHeader({ step, backHref, backLabel }: { step: 2 | 3; backHre
 /** "Your plan" summary, always visible before any money moves. */
 export function PlanSummary({
   product,
-  months,
   minFirst,
   changeHref,
   paid = 0,
+  option,
+  terms,
 }: {
   product: { name: string; category: string; price: number; image_url: string | null };
-  months: number;
   minFirst: number;
   changeHref: string;
   paid?: number;
+  /** The chosen payment option (from src/lib/payment-options.ts). */
+  option: { id: string; label: string };
+  /** Pay small small only: "60 days · every 2 weeks" and "4 payments of GH₵1,060". */
+  terms?: { length: string; payments: string };
 }) {
+  const full = option.id === "full";
   return (
     <aside className="flex flex-col gap-4 rounded-[20px] border border-line bg-white p-5 md:p-6 lg:sticky lg:top-24">
-      <p className="text-[13px] font-semibold uppercase tracking-wider text-stone-400">Your plan</p>
+      <p className="text-[13px] font-semibold uppercase tracking-wider text-stone-400">{full ? "Your order" : "Your plan"}</p>
       <div className="flex items-center gap-3.5">
         <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-tile md:h-[72px] md:w-[72px] md:rounded-xl">
           {product.image_url ? (
@@ -86,25 +91,31 @@ export function PlanSummary({
         </div>
       </div>
       <dl className="grid grid-cols-[1fr_auto] gap-y-3 text-[15px]">
-        <dt className="text-stone-500">Price (locked)</dt>
+        <dt className="text-stone-500">{full ? "Price" : "Price (locked)"}</dt>
         <dd className="font-semibold">{formatGHS(product.price)}</dd>
-        <dt className="text-stone-500">Plan</dt>
-        <dd>
-          {months} {months === 1 ? "month" : "months"}
-        </dd>
-        <dt className="text-stone-500">About</dt>
-        <dd>{formatGHS(perMonth(product.price, months))} a month</dd>
+        <dt className="text-stone-500">Paying</dt>
+        <dd>{option.label}</dd>
+        {!full && terms && (
+          <>
+            <dt className="text-stone-500">Plan</dt>
+            <dd>{terms.length}</dd>
+            <dt className="text-stone-500">Then</dt>
+            <dd>{terms.payments}</dd>
+          </>
+        )}
         {paid > 0 && (
           <>
             <dt className="text-stone-500">Paid so far</dt>
             <dd>{formatGHS(paid)}</dd>
           </>
         )}
-        <dt className="border-t border-line pt-3 font-semibold">First payment from</dt>
+        <dt className="border-t border-line pt-3 font-semibold">{full ? "To pay now" : "Deposit from"}</dt>
         <dd className="border-t border-line pt-3 font-bold">{formatGHS(minFirst)}</dd>
       </dl>
       <p className="rounded-xl border border-line bg-paper px-3.5 py-3 text-[13px] leading-normal text-stone-600">
-        We set the item aside once your first payment comes in. Collect it from our shop when it&apos;s fully paid.
+        {full
+          ? "Once you've paid, it's yours: bring your reference to our shop and collect it straight away."
+          : "We set the item aside once your first payment comes in. Collect it from our shop when it's fully paid."}
       </p>
     </aside>
   );

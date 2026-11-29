@@ -2,14 +2,14 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { rules, siteUrl } from "@/lib/config";
+import { siteUrl } from "@/lib/config";
 import { isDemo } from "@/lib/catalog";
 import { cedisToPesewas, formatGHS } from "@/lib/money";
-import { DEMO_PENDING_REF } from "@/lib/plan-data";
+import { DEMO_PENDING_FULL_REF, DEMO_PENDING_REF } from "@/lib/plan-data";
+import { getOption, isFrequency, isOptionId, minimumPayment, optionsForProduct } from "@/lib/payment-options";
 import { initializeTransaction } from "@/lib/paystack";
 import {
   balance,
-  minDeposit,
   newPaymentRef,
   newPlanRef,
   normalizeGhPhone,
@@ -27,7 +27,9 @@ const startSchema = z.object({
   fullName: z.string().trim().min(2, "Enter your full name"),
   phone: z.string(),
   email: z.union([z.literal(""), z.string().trim().email("Enter a valid email or leave it empty")]),
-  months: z.coerce.number().int(),
+  option: z.string().default("layaway"),
+  days: z.coerce.number().int().optional(),
+  every: z.string().optional(),
 });
 
 /**
@@ -37,25 +39,38 @@ const startSchema = z.object({
  */
 export async function startPlan(formData: FormData) {
   const parsed = startSchema.safeParse(Object.fromEntries(formData));
-  const back = `/start/${formData.get("slug") ?? ""}?months=${encodeURIComponent(String(formData.get("months") ?? ""))}`;
+  const back = `/start/${formData.get("slug") ?? ""}?${new URLSearchParams({
+    option: String(formData.get("option") ?? "layaway"),
+    days: String(formData.get("days") ?? ""),
+    every: String(formData.get("every") ?? ""),
+  })}`;
   if (!parsed.success) fail(back, parsed.error!.issues[0].message);
   const f = parsed.data!;
+  if (!isOptionId(f.option)) fail(back, "Choose how you'd like to pay");
+  const option = getOption(f.option);
+  // Pay small small: 30, 60 or 90 days, paid weekly or every 2 weeks. Pay in full: no terms.
+  const terms = option.terms;
+  if (terms && !(f.days && terms.days.includes(f.days))) fail(back, "Pick a plan of 30, 60 or 90 days");
+  if (terms && !(isFrequency(f.every) && terms.frequencies.includes(f.every))) fail(back, "Choose weekly or every 2 weeks");
 
   const phone = normalizeGhPhone(f.phone);
   if (!phone) fail(back, "Enter all 10 digits of a Ghana number, e.g. 024 000 0000");
-  if (!(rules.durations as readonly number[]).includes(f.months)) fail(back, "Pick a plan length of 1 to 6 months");
 
   // Preview mode has no database: continue to a sample plan's first-payment step.
-  if (isDemo) redirect(`/plan/${DEMO_PENDING_REF}/pay`);
+  if (isDemo) redirect(`/plan/${option.id === "full" ? DEMO_PENDING_FULL_REF : DEMO_PENDING_REF}/pay`);
 
   const db = supabaseAdmin();
+  // "*" so this keeps working before and after the catalog adds reservation_eligible.
   const { data: product } = await db
     .from("products")
-    .select("id, price, stock_qty, active")
+    .select("*")
     .eq("id", f.productId)
-    .single();
+    .single<{ id: string; price: number; stock_qty: number; active: boolean; reservation_eligible?: boolean | null }>();
   if (!product || !product.active) fail(back, "This product is no longer available");
   if (product!.stock_qty < 1) fail(back, "This product is out of stock");
+  if (!optionsForProduct(product!).some((o) => o.id === option.id)) {
+    fail(back, "This item can only be paid in full");
+  }
 
   // Existing customers keep the name they first gave; we never overwrite it from a public form.
   const { data: existing } = await db.from("customers").select("id").eq("phone", phone!).maybeSingle();
@@ -76,7 +91,10 @@ export async function startPlan(formData: FormData) {
     customer_id: customerId,
     product_id: product!.id,
     price: product!.price,
-    duration_months: f.months,
+    payment_option: option.id,
+    duration_months: null,
+    duration_days: terms ? f.days : null,
+    installment_frequency: terms ? f.every : null,
   });
   if (planErr) throw planErr;
   redirect(`/plan/${ref}/pay`);
@@ -98,7 +116,7 @@ export async function payTowardsPlan(formData: FormData) {
 
   const amount = cedisToPesewas(String(formData.get("amount") ?? ""));
   const owed = balance(plan!);
-  const min = plan!.status === "pending_deposit" ? minDeposit(plan!.price) : Math.min(rules.minPayment, owed);
+  const min = minimumPayment(plan!);
   if (!(amount >= min)) {
     fail(back, plan!.status === "pending_deposit" ? `The first payment must be at least ${formatGHS(min)}` : `The minimum payment is ${formatGHS(min)}`);
   }

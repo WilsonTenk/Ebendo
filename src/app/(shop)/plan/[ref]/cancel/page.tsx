@@ -5,7 +5,9 @@ import { cancelPlanByCustomer } from "@/app/credit-actions";
 import { ErrorNote } from "@/components/ErrorNote";
 import { PlanCodeForm } from "@/components/PlanCodeForm";
 import { maskPhone, verifiedPhone } from "@/lib/customer-auth";
+import { rules } from "@/lib/config";
 import { formatGHS } from "@/lib/money";
+import { creditAfterFee } from "@/lib/payment-options";
 import { getPlanDetail } from "@/lib/plan-data";
 import { isOpen } from "@/lib/plans";
 
@@ -27,6 +29,8 @@ export default async function CancelPlan({
   const verified = (await verifiedPhone()) === plan.customers.phone;
   const item = plan.products.name;
   const paid = plan.total_paid;
+  const credit = creditAfterFee(paid, rules.cancelFeeFraction);
+  const fee = paid - credit;
 
   return (
     <main className="mx-auto max-w-xl px-4 py-10 md:py-14">
@@ -49,7 +53,8 @@ export default async function CancelPlan({
           <>The {item.toLowerCase()} goes back on sale for other customers.</>,
           paid > 0 ? (
             <>
-              All <b className="text-ink">{formatGHS(paid)}</b> you paid moves to your Ebendo store credit.
+              <b className="text-ink">{formatGHS(credit)}</b> of the {formatGHS(paid)} you paid moves to your Ebendo store credit
+              {fee > 0 && <> (a {Math.round(rules.cancelFeeFraction * 100)}% admin fee of {formatGHS(fee)} is kept)</>}.
             </>
           ) : (
             <>You haven&apos;t paid anything yet, so there is nothing to move to store credit.</>
@@ -81,7 +86,7 @@ export default async function CancelPlan({
             <form action={cancelPlanByCustomer}>
               <input type="hidden" name="ref" value={ref} />
               <button className="h-12 w-full rounded-xl font-semibold text-red-700 ring-1 ring-red-300 hover:bg-red-50">
-                {paid > 0 ? `Cancel and move ${formatGHS(paid)} to store credit` : "Cancel this plan"}
+                {paid > 0 ? `Cancel and move ${formatGHS(credit)} to store credit` : "Cancel this plan"}
               </button>
             </form>
           ) : (

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import { isDemo } from "./catalog";
 import { sendSms } from "./sms";
+import { blockedMessage, checkBlocked, clientIp, recordAttempt } from "./rate-limit";
 import { supabaseAdmin } from "./supabase/admin";
 
 /**
@@ -94,6 +95,10 @@ export async function clearPendingPhone() {
 /** Text a fresh code to `phone`. Returns an error sentence, or null when sent. */
 export async function sendCode(phone: string): Promise<string | null> {
   if (isDemo) return null;
+  // IP limit: one visitor can't request codes for many numbers (src/lib/rate-limit.ts).
+  const ip = await clientIp();
+  const block = await checkBlocked("sms_send", ip);
+  if (block.blocked) return blockedMessage(block, "code");
   const db = supabaseAdmin();
   const since = new Date(Date.now() - 15 * 60_000).toISOString();
   const { count } = await db
@@ -110,6 +115,7 @@ export async function sendCode(phone: string): Promise<string | null> {
     expires_at: new Date(Date.now() + CODE_MINUTES * 60_000).toISOString(),
   });
   if (error) throw error;
+  await recordAttempt("sms_send", ip, phone, true);
   const sent = await sendSms(phone, `Ebendo: your code is ${code}. It expires in ${CODE_MINUTES} minutes. Don't share it with anyone.`);
   return sent.ok ? null : "We couldn't send the SMS. Please try again.";
 }
@@ -124,6 +130,10 @@ export async function verifyCode(phone: string, input: string): Promise<boolean>
     return true;
   }
 
+  // IP limit on wrong codes, on top of the 5 tries each code allows.
+  const ip = await clientIp();
+  if ((await checkBlocked("sms_verify", ip)).blocked) return false;
+
   const db = supabaseAdmin();
   const { data: row } = await db
     .from("phone_codes")
@@ -133,10 +143,14 @@ export async function verifyCode(phone: string, input: string): Promise<boolean>
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
-  if (!row || new Date(row.expires_at) < new Date() || row.attempts >= MAX_ATTEMPTS) return false;
+  if (!row || new Date(row.expires_at) < new Date() || row.attempts >= MAX_ATTEMPTS) {
+    await recordAttempt("sms_verify", ip, phone, false);
+    return false;
+  }
 
   if (!safeEqual(row.code_hash, hmac(`${phone}:${code}`))) {
     await db.from("phone_codes").update({ attempts: row.attempts + 1 }).eq("id", row.id);
+    await recordAttempt("sms_verify", ip, phone, false);
     return false;
   }
   // Single use: only the request that flips used_at wins.
@@ -147,6 +161,7 @@ export async function verifyCode(phone: string, input: string): Promise<boolean>
     .is("used_at", null)
     .select("id");
   if (!used?.length) return false;
+  await recordAttempt("sms_verify", ip, phone, true);
   await startSession(phone);
   return true;
 }

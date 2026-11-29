@@ -7,6 +7,11 @@ export async function sendSms(to: string, message: string): Promise<{ ok: boolea
   const provider = process.env.SMS_PROVIDER?.trim();
 
   if (!provider) {
+    // In production a missing provider is a mistake: don't pretend it was sent, and never log the text (it may hold a login code).
+    if (process.env.NODE_ENV === "production") {
+      console.error("SMS_PROVIDER is not set; SMS not sent");
+      return { ok: false, error: "SMS is not configured" };
+    }
     console.log(`[sms:dry-run] to=${to}\n${message}`);
     return { ok: true };
   }

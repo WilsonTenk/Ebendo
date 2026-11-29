@@ -25,6 +25,7 @@ import {
   type Plan,
   type RecordResult,
 } from "@/lib/plans";
+import { blockedMessage, checkBlocked, clientIp, recordAttempt } from "@/lib/rate-limit";
 import { minimumPayment } from "@/lib/payment-options";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
@@ -170,6 +171,12 @@ export async function textMyReferences(formData: FormData) {
   const phone = normalizeGhPhone(String(formData.get("phone") ?? ""));
   if (!phone) go("/plan", { error: "Enter the phone number you used, e.g. 024 000 0000" });
   if (isDemo) go("/plan", { texted: "1" });
+
+  // IP limit (src/lib/rate-limit.ts): counted on every request, whether or not the number has a plan.
+  const ip = await clientIp();
+  const block = await checkBlocked("sms_send", ip);
+  if (block.blocked) go("/plan", { error: blockedMessage(block, "code") });
+  await recordAttempt("sms_send", ip, phone!, true);
 
   const db = supabaseAdmin();
   const { data: customer } = await db.from("customers").select("id").eq("phone", phone!).maybeSingle();

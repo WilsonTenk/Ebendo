@@ -8,21 +8,38 @@ import { checkImage } from "@/lib/image-check";
 import { creditBalance, getPlanDetail } from "@/lib/plan-data";
 import { balance, isOpen, isPlanRef, isUuid, moneyError, receiptMessage, textCustomer, type Plan, type RecordResult } from "@/lib/plans";
 import { rules, siteUrl } from "@/lib/config";
+import { blockedMessage, checkBlocked, clientIp, recordAttempt } from "@/lib/rate-limit";
 import { minimumPayment } from "@/lib/payment-options";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { isAdminEmail, requireAdmin, supabaseAuth } from "@/lib/supabase/server";
 
+/**
+ * Staff login, with brute-force protection (src/lib/rate-limit.ts):
+ * 5 wrong passwords in 15 min locks the account for 15 min, and 10 failed
+ * logins in 15 min from one IP blocks that IP for 15 min. The checks run
+ * before the password is sent to Supabase, so blocked attempts can't guess.
+ */
 export async function login(formData: FormData) {
+  const email = String(formData.get("email") ?? "").trim().toLowerCase().slice(0, 254);
+  const password = String(formData.get("password") ?? "");
+  const fail = (msg: string): never => redirect("/admin/login?error=" + encodeURIComponent(msg));
+
+  const ip = await clientIp();
+  const block = await checkBlocked("admin_login", ip, email);
+  if (block.blocked) fail(blockedMessage(block, "login"));
+
   const supabase = await supabaseAuth();
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email: String(formData.get("email") ?? ""),
-    password: String(formData.get("password") ?? ""),
-  });
-  if (error || !isAdminEmail(data.user?.email)) {
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  const ok = !error && isAdminEmail(data.user?.email);
+  await recordAttempt("admin_login", ip, email, ok);
+  if (!ok) {
     await supabase.auth.signOut();
-    redirect("/admin/login?error=" + encodeURIComponent("Wrong email or password"));
+    // If that was the attempt that tipped over a limit, say so now.
+    const after = await checkBlocked("admin_login", ip, email);
+    fail(after.blocked ? blockedMessage(after, "login") : "Wrong email or password");
   }
-  redirect("/admin");
+  // Step two: the authenticator-app code (src/app/admin/mfa). Admin pages need it (middleware, requireAdmin).
+  redirect("/admin/mfa");
 }
 
 export async function logout() {
